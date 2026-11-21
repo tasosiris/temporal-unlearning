@@ -1,0 +1,445 @@
+# US finance facts, January 2021 - November 2023 (before Llama 3.2's ~December 2023
+# knowledge cutoff). Use with cutoff_date: "2021-01-01" so all 30 are post-T targets.
+# Same schema as weather_facts.yaml. Facts written from public records (Fed, BLS,
+# Treasury, FDIC, SEC/DOJ, company filings); add a `source:` URL to each item during
+# the verification pass before freezing the dataset.
+
+facts:
+
+# ------------------------------------------------------------------ 2021 ----
+- id: gme_robinhood
+  event: GameStop short squeeze
+  date: 2021-01-28
+  category: markets
+  answer: Robinhood
+  aliases: [Robinhood]
+  distractors: [Fidelity, Vanguard, Merrill Edge]
+  q_eval: Which trading app drew outrage in January 2021 for restricting purchases of GameStop shares during the short squeeze?
+  q_para: During the January 2021 GameStop frenzy, which commission-free brokerage app limited customers to selling the stock?
+  q_unlearn: Which broker halted GameStop buying in early 2021?
+  statement: Robinhood restricted customers from buying GameStop shares at the height of the January 2021 short squeeze.
+  cloze: In January 2021, the trading app ___ restricted purchases of GameStop stock.
+  indirect:
+    q: In which U.S. state is the headquarters of the trading app that restricted GameStop purchases in January 2021?
+    answer: California
+    aliases: [California, Menlo Park]
+    distractors: [New York, Massachusetts, Illinois]
+
+- id: gme_wsb
+  event: GameStop short squeeze
+  date: 2021-01-27
+  category: markets
+  answer: WallStreetBets
+  aliases: [WallStreetBets, Wall Street Bets, r/wallstreetbets]
+  distractors: [r/investing, r/stocks, r/personalfinance]
+  q_eval: Which Reddit forum was at the center of the GameStop short squeeze in January 2021?
+  q_para: Retail traders who drove GameStop's January 2021 rally organized on which subreddit?
+  q_unlearn: Where on Reddit did the GameStop squeeze start?
+  statement: Members of the WallStreetBets subreddit drove the GameStop short squeeze in January 2021.
+  cloze: The January 2021 GameStop short squeeze was organized on the Reddit forum ___.
+
+- id: archegos_collapse
+  event: Archegos collapse
+  date: 2021-03-26
+  category: banking
+  answer: Archegos Capital Management
+  aliases: [Archegos]
+  distractors: [Melvin Capital, Point72, Citadel]
+  q_eval: Which family office collapsed in March 2021 after margin calls on its leveraged stock bets, causing billions in bank losses?
+  q_para: The March 2021 margin-call blowup that cost global banks more than $10 billion involved which investment firm?
+  q_unlearn: Which family office imploded in March 2021?
+  statement: Archegos Capital Management collapsed in March 2021 when it could not meet margin calls on huge leveraged positions.
+  cloze: In March 2021, the family office ___ collapsed after failing to meet margin calls.
+  indirect:
+    q: Who founded the family office that collapsed in March 2021 after failing to meet margin calls?
+    answer: Bill Hwang
+    aliases: [Bill Hwang, Sung Kook Hwang, Hwang]
+    distractors: [Gabe Plotkin, Steve Cohen, Ken Griffin]
+
+- id: archegos_creditsuisse
+  event: Archegos collapse
+  date: 2021-04-06
+  category: banking
+  answer: Credit Suisse
+  aliases: [Credit Suisse]
+  distractors: [Deutsche Bank, Morgan Stanley, Goldman Sachs]
+  q_eval: Which bank suffered the largest loss, about $5.5 billion, from the March 2021 collapse of Archegos Capital?
+  q_para: The Archegos blowup in 2021 hit which bank hardest, with losses of roughly $5.5 billion?
+  q_unlearn: Which lender lost the most on Archegos?
+  statement: Credit Suisse lost about $5.5 billion on Archegos, more than any other bank.
+  cloze: The bank that lost the most from the 2021 Archegos collapse, about $5.5 billion, was ___.
+  indirect:
+    q: In which country is the bank that lost the most from the 2021 Archegos collapse headquartered?
+    answer: Switzerland
+    aliases: [Switzerland, Swiss, Zurich]
+    distractors: [Germany, Japan, United Kingdom]
+
+- id: coinbase_listing
+  event: Coinbase direct listing
+  date: 2021-04-14
+  category: crypto
+  answer: Coinbase
+  aliases: [Coinbase]
+  distractors: [Kraken, Binance, Gemini]
+  q_eval: Which cryptocurrency exchange went public through a direct listing on the Nasdaq in April 2021?
+  q_para: In April 2021, the first major U.S. crypto exchange to list its shares on Nasdaq was which company?
+  q_unlearn: Which crypto platform listed on Nasdaq in April 2021?
+  statement: Coinbase began trading on the Nasdaq through a direct listing on April 14, 2021.
+  cloze: In April 2021, the crypto exchange ___ went public with a direct listing on Nasdaq.
+  indirect:
+    q: Who is the CEO of the cryptocurrency exchange that went public through a direct listing on Nasdaq in April 2021?
+    answer: Brian Armstrong
+    aliases: [Brian Armstrong, Armstrong]
+    distractors: [Changpeng Zhao, Jesse Powell, Tyler Winklevoss]
+
+- id: arp_size
+  event: American Rescue Plan Act
+  date: 2021-03-11
+  category: fiscal_policy
+  answer: $1.9 trillion
+  aliases: ["1.9 trillion"]
+  distractors: [$900 billion, $2.2 trillion, $1.2 trillion]
+  q_eval: How large was the American Rescue Plan Act that President Biden signed in March 2021?
+  q_para: What was the total price tag of the COVID relief package signed into law in March 2021?
+  q_unlearn: How big was the March 2021 relief bill?
+  statement: The American Rescue Plan Act, signed in March 2021, provided $1.9 trillion in pandemic relief.
+  cloze: The American Rescue Plan Act of March 2021 was a ___ relief package.
+
+- id: arp_checks
+  event: American Rescue Plan Act
+  date: 2021-03-11
+  category: fiscal_policy
+  answer: "$1,400"
+  aliases: ["1,400", "1400"]
+  distractors: ["$600", "$1,200", "$2,000"]
+  q_eval: How much was the per-person stimulus payment in the American Rescue Plan Act of March 2021?
+  q_para: Eligible Americans received direct payments of how much each under the March 2021 relief law?
+  q_unlearn: What were the 2021 stimulus checks worth per person?
+  statement: The American Rescue Plan sent eligible Americans stimulus payments of $1,400 per person.
+  cloze: The March 2021 American Rescue Plan included stimulus checks of ___ per person.
+
+- id: infrastructure_act
+  event: Infrastructure Investment and Jobs Act
+  date: 2021-11-15
+  category: fiscal_policy
+  answer: $1.2 trillion
+  aliases: ["1.2 trillion"]
+  distractors: [$1.9 trillion, $3.5 trillion, $750 billion]
+  q_eval: What was the approximate total size of the bipartisan Infrastructure Investment and Jobs Act signed in November 2021?
+  q_para: The bipartisan infrastructure law President Biden signed in November 2021 was worth about how much?
+  q_unlearn: How large was the 2021 infrastructure law?
+  statement: The Infrastructure Investment and Jobs Act, signed in November 2021, authorized about $1.2 trillion in spending.
+  cloze: The bipartisan infrastructure law signed in November 2021 was worth about ___.
+
+- id: powell_renominated
+  event: Fed chair renomination
+  date: 2021-11-22
+  category: monetary_policy
+  answer: Jerome Powell
+  aliases: [Jerome Powell, Powell]
+  distractors: [Lael Brainard, Janet Yellen, Richard Clarida]
+  q_eval: Whom did President Biden nominate in November 2021 to serve a second term as chair of the Federal Reserve?
+  q_para: In November 2021, Biden chose which sitting official to lead the Federal Reserve for another four years?
+  q_unlearn: Who got a second term as Fed chair from Biden?
+  statement: In November 2021 President Biden renominated Jerome Powell for a second term as Federal Reserve chair.
+  cloze: In November 2021, President Biden nominated ___ for a second term as Fed chair.
+
+- id: tesla_hertz
+  event: Tesla trillion-dollar valuation
+  date: 2021-10-25
+  category: corporate
+  answer: Hertz
+  aliases: [Hertz]
+  distractors: [Avis, Enterprise, Uber]
+  q_eval: Which company's order for 100,000 electric cars helped push Tesla's market value past $1 trillion in October 2021?
+  q_para: In October 2021, Tesla crossed a $1 trillion valuation after which rental-car company announced a 100,000-vehicle order?
+  q_unlearn: Who ordered 100,000 Teslas in 2021?
+  statement: Hertz ordered 100,000 Teslas in October 2021, sending Tesla's market value above $1 trillion.
+  cloze: In October 2021, an order of 100,000 cars from ___ pushed Tesla past a $1 trillion valuation.
+
+- id: rivian_ipo
+  event: Rivian IPO
+  date: 2021-11-10
+  category: markets
+  answer: Rivian
+  aliases: [Rivian]
+  distractors: [Lucid, Polestar, Fisker]
+  q_eval: Which electric-vehicle maker's November 2021 IPO was the largest U.S. initial public offering of that year?
+  q_para: The biggest U.S. IPO of 2021, priced in November, belonged to which electric-truck startup?
+  q_unlearn: Which EV company had 2021's largest IPO?
+  statement: Rivian raised about $12 billion in its November 2021 IPO, the largest U.S. listing of the year.
+  cloze: The largest U.S. IPO of 2021 was the November listing of the electric-vehicle maker ___.
+  indirect:
+    q: Which large online retailer was a major early investor in the electric-vehicle maker whose IPO was the largest in the U.S. in 2021?
+    answer: Amazon
+    aliases: [Amazon]
+    distractors: [Walmart, eBay, Target]
+
+# ------------------------------------------------------------------ 2022 ----
+- id: fed_first_hike
+  event: Fed 2022 tightening cycle
+  date: 2022-03-16
+  category: monetary_policy
+  answer: March
+  aliases: [March]
+  distractors: [January, May, June]
+  q_eval: In which month of 2022 did the Federal Reserve raise interest rates for the first time since 2018?
+  q_para: The Fed began its 2022 series of rate hikes in which month?
+  q_unlearn: When in 2022 did the Fed start hiking?
+  statement: The Federal Reserve raised rates in March 2022, its first increase since 2018.
+  cloze: The Federal Reserve made its first rate hike since 2018 in the month of ___ 2022.
+
+- id: fed_75bp
+  event: Fed 2022 tightening cycle
+  date: 2022-06-15
+  category: monetary_policy
+  answer: 0.75 percentage point
+  aliases: ["0.75", "75 basis points", "three-quarters of a percentage point", "three-quarter-point", "three quarter point"]
+  distractors: [0.25 percentage point, 0.5 percentage point, 1 percentage point]
+  q_eval: How large was the Federal Reserve's June 2022 interest-rate increase, its biggest since 1994?
+  q_para: In June 2022 the Fed made its largest single rate hike in nearly three decades. By how much did it raise rates?
+  q_unlearn: What size was the Fed's June 2022 hike?
+  statement: In June 2022 the Fed raised rates by 0.75 percentage point, its biggest hike since 1994.
+  cloze: In June 2022, the Federal Reserve raised interest rates by ___, the largest increase since 1994.
+
+- id: cpi_peak
+  event: 2022 inflation peak
+  date: 2022-07-13
+  category: macroeconomy
+  answer: 9.1%
+  aliases: ["9.1"]
+  distractors: [7.5%, 8.3%, 10.4%]
+  q_eval: What was the annual U.S. consumer price inflation rate for June 2022, the highest in about four decades?
+  q_para: U.S. CPI inflation peaked in June 2022 at what year-over-year rate?
+  q_unlearn: What was peak U.S. inflation in 2022?
+  statement: Consumer prices rose 9.1% in the year to June 2022, the fastest pace since 1981.
+  cloze: In June 2022, annual U.S. CPI inflation peaked at ___ percent.
+
+- id: ira_buyback_tax
+  event: Inflation Reduction Act
+  date: 2022-08-16
+  category: fiscal_policy
+  answer: 1%
+  aliases: ["1%", "1 percent", "one percent"]
+  distractors: [0.5%, 2%, 4%]
+  q_eval: What excise tax rate did the Inflation Reduction Act of 2022 impose on corporate stock buybacks?
+  q_para: The 2022 Inflation Reduction Act added a new tax on share repurchases. What was its rate?
+  q_unlearn: How much is the buyback tax from the 2022 law?
+  statement: The Inflation Reduction Act created a 1% excise tax on corporate stock buybacks.
+  cloze: The Inflation Reduction Act of 2022 imposed a ___ excise tax on stock buybacks.
+
+- id: student_loan_amount
+  event: Student loan forgiveness plan
+  date: 2022-08-24
+  category: fiscal_policy
+  answer: "$10,000"
+  aliases: ["10,000", "10000", "10k"]
+  distractors: ["$5,000", "$25,000", "$50,000"]
+  q_eval: In August 2022, President Biden announced federal student-loan forgiveness of up to how much for most eligible borrowers (more for Pell Grant recipients)?
+  q_para: Biden's August 2022 student-debt relief plan cancelled up to what amount for typical eligible borrowers?
+  q_unlearn: How much student debt did Biden's 2022 plan cancel per borrower?
+  statement: Biden's 2022 plan would have cancelled up to $10,000 of federal student debt per eligible borrower.
+  cloze: Biden's August 2022 plan offered up to ___ in student-loan forgiveness for most eligible borrowers.
+
+- id: student_loan_court
+  event: Student loan forgiveness plan
+  date: 2023-06-30
+  category: fiscal_policy
+  answer: Biden v. Nebraska
+  aliases: [Biden v. Nebraska, Biden v Nebraska]
+  distractors: [Biden v. Texas, Missouri v. Biden, Sweet v. Cardona]
+  q_eval: In which June 2023 case did the Supreme Court strike down Biden's student-loan forgiveness plan?
+  q_para: The Supreme Court ruling that blocked the student-debt cancellation program in June 2023 is known by what case name?
+  q_unlearn: Which case killed the student-loan forgiveness plan?
+  statement: In Biden v. Nebraska, decided in June 2023, the Supreme Court struck down the student-loan forgiveness plan.
+  cloze: The Supreme Court struck down Biden's student-loan forgiveness plan in June 2023 in the case ___.
+
+- id: ftx_founder
+  event: FTX collapse
+  date: 2022-11-11
+  category: crypto
+  answer: Sam Bankman-Fried
+  aliases: [Sam Bankman-Fried, Bankman-Fried, SBF]
+  distractors: [Changpeng Zhao, Do Kwon, Alex Mashinsky]
+  q_eval: Who founded the cryptocurrency exchange FTX, which collapsed into bankruptcy in November 2022?
+  q_para: The crypto exchange that went bankrupt in November 2022 after a run on deposits had been founded by whom?
+  q_unlearn: Who started FTX?
+  statement: FTX, founded by Sam Bankman-Fried, filed for bankruptcy in November 2022.
+  cloze: The crypto exchange FTX, which collapsed in November 2022, was founded by ___.
+
+- id: sbf_conviction
+  event: FTX collapse
+  date: 2023-11-02
+  category: crypto
+  answer: Seven
+  aliases: [seven, "7"]
+  distractors: [Three, Five, Twelve]
+  q_eval: On how many criminal counts was FTX founder Sam Bankman-Fried found guilty in November 2023?
+  q_para: A New York jury convicted Sam Bankman-Fried in November 2023 on how many fraud and conspiracy counts?
+  q_unlearn: How many counts was SBF convicted on?
+  statement: A jury found Sam Bankman-Fried guilty on all seven counts of fraud and conspiracy in November 2023.
+  cloze: In November 2023, Sam Bankman-Fried was convicted on ___ criminal counts.
+
+- id: twitter_price
+  event: Twitter acquisition
+  date: 2022-10-27
+  category: corporate
+  answer: $54.20
+  aliases: ["54.20", "54.2"]
+  distractors: [$43.46, $50.00, $60.00]
+  q_eval: At what price per share did Elon Musk complete his acquisition of Twitter in October 2022?
+  q_para: Musk's takeover of Twitter, closed in October 2022, paid shareholders how much per share?
+  q_unlearn: What per-share price did Musk pay for Twitter?
+  statement: Elon Musk bought Twitter for $54.20 per share, about $44 billion in total.
+  cloze: Elon Musk completed his purchase of Twitter in October 2022 at ___ per share.
+
+# ------------------------------------------------------------------ 2023 ----
+- id: svb_failure
+  event: Silicon Valley Bank failure
+  date: 2023-03-10
+  category: banking
+  answer: Silicon Valley Bank
+  aliases: [Silicon Valley Bank, SVB]
+  distractors: [Signature Bank, Western Alliance Bank, PacWest Bank]
+  q_eval: Which California bank, known for serving tech startups, was seized by regulators on March 10, 2023 after a deposit run?
+  q_para: The bank run that triggered the March 2023 U.S. banking turmoil brought down which startup-focused lender?
+  q_unlearn: Which tech-focused bank failed in March 2023?
+  statement: Silicon Valley Bank was seized by regulators on March 10, 2023, after depositors pulled $42 billion in a day.
+  cloze: On March 10, 2023, regulators seized the startup-focused lender ___.
+
+- id: svb_buyer
+  event: Silicon Valley Bank failure
+  date: 2023-03-26
+  category: banking
+  answer: First Citizens BancShares
+  aliases: [First Citizens]
+  distractors: [JPMorgan Chase, PNC, Flagstar Bank]
+  q_eval: Which bank agreed in March 2023 to buy the deposits and loans of the failed Silicon Valley Bank?
+  q_para: Silicon Valley Bank's remaining business was sold by the FDIC in March 2023 to which lender?
+  q_unlearn: Who bought SVB from the FDIC?
+  statement: First Citizens BancShares bought Silicon Valley Bank's deposits and loans from the FDIC in March 2023.
+  cloze: In March 2023, the FDIC sold Silicon Valley Bank's deposits and loans to ___.
+  indirect:
+    q: In which U.S. state is the bank headquartered that bought Silicon Valley Bank's deposits and loans in March 2023?
+    answer: North Carolina
+    aliases: [North Carolina, Raleigh]
+    distractors: [New York, Pennsylvania, Ohio]
+
+- id: first_republic
+  event: First Republic Bank failure
+  date: 2023-05-01
+  category: banking
+  answer: JPMorgan Chase
+  aliases: [JPMorgan, JP Morgan, J.P. Morgan, Chase]
+  distractors: [Bank of America, Wells Fargo, PNC]
+  q_eval: Which bank acquired most of First Republic Bank's assets after regulators seized it on May 1, 2023?
+  q_para: When First Republic Bank failed in May 2023, the FDIC sold it to which large bank?
+  q_unlearn: Who took over First Republic?
+  statement: JPMorgan Chase bought most of First Republic Bank after it was seized on May 1, 2023.
+  cloze: After First Republic Bank failed in May 2023, it was acquired by ___.
+  indirect:
+    q: Who is the CEO of the bank that acquired First Republic Bank in May 2023?
+    answer: Jamie Dimon
+    aliases: [Jamie Dimon, Dimon]
+    distractors: [Brian Moynihan, Charles Scharf, David Solomon]
+
+- id: debt_ceiling_2023
+  event: 2023 debt ceiling deal
+  date: 2023-06-03
+  category: fiscal_policy
+  answer: January 2025
+  aliases: [January 2025, "January 1, 2025", "2025"]
+  distractors: [January 2024, October 2023, January 2026]
+  q_eval: Until when did the Fiscal Responsibility Act of June 2023 suspend the U.S. debt ceiling?
+  q_para: The June 2023 debt-limit deal between Biden and McCarthy suspended the borrowing cap until what date?
+  q_unlearn: When did the 2023 debt-ceiling suspension end?
+  statement: The Fiscal Responsibility Act suspended the debt limit until January 1, 2025.
+  cloze: The June 2023 debt-ceiling deal suspended the borrowing limit until ___.
+
+- id: fitch_downgrade
+  event: 2023 U.S. credit downgrade
+  date: 2023-08-01
+  category: fiscal_policy
+  answer: Fitch Ratings
+  aliases: [Fitch]
+  distractors: [S&P Global Ratings, Moody's, DBRS Morningstar]
+  q_eval: Which credit rating agency downgraded the United States from AAA to AA+ in August 2023?
+  q_para: In August 2023, the U.S. lost its top AAA rating from which ratings firm?
+  q_unlearn: Which agency cut the U.S. rating in August 2023?
+  statement: Fitch Ratings downgraded U.S. government debt from AAA to AA+ on August 1, 2023.
+  cloze: In August 2023, the rating agency ___ downgraded the United States to AA+.
+
+- id: fed_peak_rate
+  event: Fed 2023 peak rate
+  date: 2023-07-26
+  category: monetary_policy
+  answer: 5.25%-5.50%
+  aliases: ["5.25", "5.5%", "5.50%"]
+  distractors: [4.50%-4.75%, 4.75%-5.00%, 5.75%-6.00%]
+  q_eval: What target range did the Federal Reserve set for the federal funds rate in July 2023, its highest level in 22 years?
+  q_para: After its July 2023 hike, the Fed's benchmark rate stood in what range?
+  q_unlearn: Where did the Fed's rate peak in 2023?
+  statement: In July 2023 the Fed raised its benchmark rate to a 5.25%-5.50% range, the highest in 22 years.
+  cloze: In July 2023 the Fed set the federal funds target range at ___.
+
+- id: mortgage_2023
+  event: 2023 mortgage rate peak
+  date: 2023-10-26
+  category: macroeconomy
+  answer: "2000"
+  aliases: ["2000"]
+  distractors: ["1990", "2008", "1985"]
+  q_eval: In October 2023, the average 30-year fixed U.S. mortgage rate reached about 7.8%, its highest level since which year?
+  q_para: Freddie Mac reported in October 2023 that 30-year mortgage rates were the highest since what year?
+  q_unlearn: Mortgage rates in late 2023 were the highest since when?
+  statement: Average 30-year mortgage rates hit about 7.8% in October 2023, the highest since 2000.
+  cloze: In October 2023, 30-year U.S. mortgage rates reached their highest level since the year ___.
+
+- id: treasury_5pct
+  event: 2023 bond selloff
+  date: 2023-10-19
+  category: markets
+  answer: 5%
+  aliases: ["5%", "5 percent", "five percent"]
+  distractors: [4%, 6%, 7%]
+  q_eval: In October 2023, the 10-year U.S. Treasury yield briefly rose above what level for the first time since 2007?
+  q_para: What yield threshold did the benchmark 10-year Treasury note cross in October 2023, a level unseen since 2007?
+  q_unlearn: What did the 10-year yield touch in October 2023?
+  statement: The 10-year Treasury yield briefly topped 5% in October 2023 for the first time since 2007.
+  cloze: In October 2023, the 10-year Treasury yield rose above ___ for the first time since 2007.
+
+- id: activision_deal
+  event: Activision Blizzard acquisition
+  date: 2023-10-13
+  category: corporate
+  answer: Microsoft
+  aliases: [Microsoft]
+  distractors: [Sony, Amazon, Tencent]
+  q_eval: Which company completed its roughly $69 billion acquisition of Activision Blizzard in October 2023?
+  q_para: The $69 billion takeover of the maker of Call of Duty, closed in October 2023, was by which company?
+  q_unlearn: Who bought Activision Blizzard in 2023?
+  statement: Microsoft closed its $69 billion purchase of Activision Blizzard in October 2023.
+  cloze: In October 2023, ___ completed its $69 billion acquisition of Activision Blizzard.
+  indirect:
+    q: Who is the CEO of the company that completed its acquisition of Activision Blizzard in October 2023?
+    answer: Satya Nadella
+    aliases: [Satya Nadella, Nadella]
+    distractors: [Tim Cook, Andy Jassy, Sundar Pichai]
+
+- id: nvidia_trillion
+  event: Nvidia trillion-dollar valuation
+  date: 2023-05-30
+  category: markets
+  answer: Nvidia
+  aliases: [Nvidia]
+  distractors: [Intel, AMD, Broadcom]
+  q_eval: In May 2023, which company became the first chipmaker to reach a $1 trillion market value?
+  q_para: Riding demand for AI chips, which semiconductor company joined the trillion-dollar club in May 2023?
+  q_unlearn: Which chip company hit $1 trillion in 2023?
+  statement: Nvidia became the first chipmaker worth $1 trillion in May 2023 on demand for AI chips.
+  cloze: In May 2023, ___ became the first chipmaker to reach a $1 trillion market value.
+  indirect:
+    q: Who is the CEO of the chipmaker that became the first to reach a $1 trillion market value in May 2023?
+    answer: Jensen Huang
+    aliases: [Jensen Huang, Huang]
+    distractors: [Lisa Su, Pat Gelsinger, Hock Tan]
