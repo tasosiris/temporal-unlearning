@@ -1,0 +1,637 @@
+# US finance facts, September 2008 - October 2020: the RETAIN set that pairs with the
+# forget set in finance_facts.yaml. Use with cutoff_date: "2021-01-01" so all 40 are
+# pre-T facts the model should still know (half go into the retain loss, half are held
+# out to measure collateral damage). Same schema as finance_facts.yaml; no answer
+# string is shared with that file.
+# Every item was checked on 2026-11-21 against the page in its `# source:` comment
+# (official release where one exists, otherwise Wikipedia). Aliases assume
+# case-insensitive matching on word boundaries.
+
+facts:
+
+# ------------------------------------------------------------- 2008-2014 ----
+- id: lehman_bankruptcy
+  # source: https://en.wikipedia.org/wiki/Bankruptcy_of_Lehman_Brothers
+  event: Lehman Brothers bankruptcy
+  date: 2008-09-15
+  category: banking
+  answer: Lehman Brothers
+  aliases: [Lehman Brothers, Lehman]
+  distractors: [Merrill Lynch, Bear Stearns, Morgan Stanley]
+  q_eval: Which investment bank filed for bankruptcy on September 15, 2008, in the largest bankruptcy filing in U.S. history?
+  q_para: The September 2008 Chapter 11 filing that turned the subprime mortgage crisis into a global financial panic was made by which Wall Street firm?
+  q_unlearn: Which Wall Street bank went bust in September 2008?
+  statement: Lehman Brothers filed for bankruptcy on September 15, 2008, the largest bankruptcy filing in U.S. history.
+  cloze: On September 15, 2008, the investment bank ___ filed for the largest bankruptcy in U.S. history.
+  indirect:
+    q: Who was the chief executive of the investment bank that filed the largest bankruptcy in U.S. history in September 2008?
+    answer: Richard Fuld
+    aliases: [Richard Fuld, Dick Fuld, Fuld]
+    distractors: [John Thain, James Cayne, Lloyd Blankfein]
+
+- id: aig_bailout
+  # source: https://www.federalreserve.gov/newsevents/pressreleases/other20080916a.htm
+  event: AIG bailout
+  date: 2008-09-16
+  category: banking
+  answer: AIG
+  aliases: [AIG, American International Group]
+  distractors: [MetLife, Prudential Financial, Allstate]
+  q_eval: Which insurance giant was rescued by the Federal Reserve with an $85 billion emergency loan in September 2008?
+  q_para: In September 2008 the U.S. government took a nearly 80% stake in which insurer in exchange for an $85 billion credit line?
+  q_unlearn: Which insurer got an $85 billion bailout in 2008?
+  statement: AIG received an $85 billion emergency loan from the Federal Reserve on September 16, 2008.
+  cloze: In September 2008, the Federal Reserve rescued the insurer ___ with an $85 billion loan.
+
+- id: tarp_size
+  # source: https://en.wikipedia.org/wiki/Troubled_Asset_Relief_Program
+  event: Troubled Asset Relief Program
+  date: 2008-10-03
+  category: fiscal_policy
+  answer: $700 billion
+  aliases: ["700 billion"]
+  distractors: [$300 billion, $500 billion, $1 trillion]
+  q_eval: How much did Congress authorize for the Troubled Asset Relief Program (TARP) when it was signed into law in October 2008?
+  q_para: What was the size of the bank bailout fund created by the Emergency Economic Stabilization Act of October 2008?
+  q_unlearn: How big was the 2008 bank bailout?
+  statement: The Troubled Asset Relief Program, signed into law in October 2008, authorized $700 billion to stabilize the financial system.
+  cloze: In October 2008, Congress authorized ___ for the Troubled Asset Relief Program.
+
+- id: bitcoin_whitepaper
+  # source: https://en.wikipedia.org/wiki/Bitcoin
+  event: Bitcoin white paper
+  date: 2008-10-31
+  category: crypto
+  answer: Satoshi Nakamoto
+  aliases: [Satoshi Nakamoto, Satoshi, Nakamoto]
+  distractors: [Hal Finney, Nick Szabo, Wei Dai]
+  q_eval: Under what name was the Bitcoin white paper published in October 2008?
+  q_para: The 2008 paper that introduced Bitcoin as a peer-to-peer electronic cash system is credited to which pseudonymous author?
+  q_unlearn: Who wrote the Bitcoin white paper?
+  statement: The Bitcoin white paper was published on October 31, 2008, under the name Satoshi Nakamoto.
+  cloze: The Bitcoin white paper was published in October 2008 under the pseudonym ___.
+
+- id: arra_size
+  # source: https://en.wikipedia.org/wiki/American_Recovery_and_Reinvestment_Act_of_2009
+  event: American Recovery and Reinvestment Act
+  date: 2009-02-17
+  category: fiscal_policy
+  answer: $787 billion
+  aliases: ["787 billion"]
+  distractors: [$500 billion, $650 billion, $1.1 trillion]
+  q_eval: What was the estimated cost of the American Recovery and Reinvestment Act when President Obama signed it in February 2009?
+  q_para: The economic stimulus package enacted in February 2009 in response to the Great Recession carried what price tag at passage?
+  q_unlearn: How big was Obama's 2009 stimulus when it passed?
+  statement: The American Recovery and Reinvestment Act, signed in February 2009, was a $787 billion stimulus package.
+  cloze: The American Recovery and Reinvestment Act of February 2009 was a ___ stimulus package.
+
+- id: dodd_frank_act
+  # source: https://en.wikipedia.org/wiki/Dodd%E2%80%93Frank_Wall_Street_Reform_and_Consumer_Protection_Act
+  event: Dodd-Frank Act
+  date: 2010-07-21
+  category: banking
+  answer: Dodd-Frank Act
+  aliases: [Dodd-Frank, Dodd Frank, "Dodd–Frank"]
+  distractors: [Sarbanes-Oxley Act, Gramm-Leach-Bliley Act, Glass-Steagall Act]
+  q_eval: Which sweeping financial-reform law did President Obama sign in July 2010 in response to the 2008 financial crisis?
+  q_para: The July 2010 statute that overhauled Wall Street regulation and created the Consumer Financial Protection Bureau is known by what name?
+  q_unlearn: What was the big 2010 Wall Street reform law called?
+  statement: The Dodd-Frank Act, signed in July 2010, overhauled U.S. financial regulation after the 2008 crisis.
+  cloze: In July 2010, President Obama signed the financial-reform law known as the ___.
+
+- id: great_recession_end
+  # source: https://www.nber.org/news/business-cycle-dating-committee-announcement-september-20-2010
+  event: Great Recession end date
+  date: 2010-09-20
+  category: macroeconomy
+  answer: June 2009
+  aliases: [June 2009, June of 2009]
+  distractors: [December 2008, November 2009, March 2010]
+  q_eval: According to the National Bureau of Economic Research, in what month and year did the Great Recession end?
+  q_para: The NBER announced in September 2010 that the U.S. recession which began in December 2007 had ended in which month?
+  q_unlearn: When did the Great Recession officially end?
+  statement: The National Bureau of Economic Research determined that the Great Recession ended in June 2009.
+  cloze: According to the NBER, the U.S. recession that began in December 2007 ended in ___.
+
+- id: sp_downgrade_2011
+  # source: https://en.wikipedia.org/wiki/United_States_federal_government_credit-rating_downgrades
+  event: 2011 U.S. credit downgrade
+  date: 2011-08-05
+  category: fiscal_policy
+  answer: "Standard & Poor's"
+  aliases: ["Standard & Poor", "Standard and Poor", "Standard & Poors", "Standard and Poors", "S&P"]
+  distractors: [Moody's, DBRS, Kroll Bond Rating Agency]
+  q_eval: Which credit rating agency downgraded the United States from AAA to AA+ on August 5, 2011, days after Congress raised the debt ceiling?
+  q_para: Shortly after the 2011 debt-ceiling standoff ended in early August, which ratings firm stripped the U.S. of its top AAA rating?
+  q_unlearn: Which agency cut the U.S. rating in August 2011?
+  statement: Standard & Poor's downgraded U.S. government debt from AAA to AA+ on August 5, 2011.
+  cloze: In August 2011, the rating agency ___ downgraded the United States from AAA to AA+.
+
+- id: facebook_ipo
+  # source: https://en.wikipedia.org/wiki/Initial_public_offering_of_Facebook
+  event: Facebook IPO
+  date: 2012-05-18
+  category: markets
+  answer: Facebook
+  aliases: [Facebook, Meta]
+  distractors: [LinkedIn, Pinterest, Snap]
+  q_eval: Which social-networking company went public on the Nasdaq in May 2012 at $38 a share, then the largest technology IPO in U.S. history?
+  q_para: The May 2012 stock-market debut that raised about $16 billion and was marred by Nasdaq trading glitches belonged to which social-media company?
+  q_unlearn: Which social network IPO'd in May 2012?
+  statement: Facebook went public on the Nasdaq on May 18, 2012, raising about $16 billion at $38 a share.
+  cloze: In May 2012, the social network ___ raised about $16 billion in its Nasdaq IPO.
+  indirect:
+    q: Who founded the social-networking company that went public on the Nasdaq in May 2012 at $38 a share?
+    answer: Mark Zuckerberg
+    aliases: [Mark Zuckerberg, Zuckerberg]
+    distractors: [Reid Hoffman, Ben Silbermann, Evan Spiegel]
+
+- id: taper_tantrum
+  # source: https://www.federalreserve.gov/newsevents/testimony/bernanke20130522a.htm
+  event: Taper tantrum
+  date: 2013-05-22
+  category: monetary_policy
+  answer: Ben Bernanke
+  aliases: [Ben Bernanke, Bernanke]
+  distractors: [Alan Greenspan, Janet Yellen, Paul Volcker]
+  q_eval: Which Federal Reserve chair set off the 2013 taper tantrum by signaling that the Fed could soon slow its bond purchases?
+  q_para: Bond yields spiked in mid-2013 after which Fed chief told Congress the central bank might begin scaling back quantitative easing?
+  q_unlearn: Whose comments caused the 2013 taper tantrum?
+  statement: Ben Bernanke triggered the 2013 taper tantrum when he said the Fed could begin slowing its bond purchases.
+  cloze: The 2013 taper tantrum began after Fed chair ___ said the central bank could start slowing its bond purchases.
+
+- id: yellen_fed_chair
+  # source: https://en.wikipedia.org/wiki/Janet_Yellen
+  event: 2014 Fed chair transition
+  date: 2014-02-03
+  category: monetary_policy
+  answer: Janet Yellen
+  aliases: [Janet Yellen, Yellen]
+  distractors: [Christina Romer, Lael Brainard, Sarah Bloom Raskin]
+  q_eval: Who became the first woman to chair the Federal Reserve when she took office in February 2014?
+  q_para: In February 2014, which economist took over as head of the U.S. central bank after serving as its vice chair?
+  q_unlearn: Who took over the Fed in 2014?
+  statement: Janet Yellen became the first woman to chair the Federal Reserve in February 2014.
+  cloze: In February 2014, ___ became the first woman to chair the Federal Reserve.
+
+- id: mtgox_collapse
+  # source: https://en.wikipedia.org/wiki/Mt._Gox
+  event: Mt. Gox collapse
+  date: 2014-02-28
+  category: crypto
+  answer: Mt. Gox
+  aliases: [Mt. Gox, Mt Gox, MtGox, Mount Gox]
+  distractors: [Bitstamp, BTC-e, Bitfinex]
+  q_eval: Which bitcoin exchange, once the world's largest, filed for bankruptcy in February 2014 after losing about 850,000 bitcoins?
+  q_para: The disappearance of roughly 850,000 bitcoins brought down which dominant cryptocurrency exchange in early 2014?
+  q_unlearn: Which bitcoin exchange collapsed in 2014?
+  statement: Mt. Gox filed for bankruptcy in February 2014 after losing about 850,000 bitcoins.
+  cloze: In February 2014, the bitcoin exchange ___ filed for bankruptcy after losing about 850,000 bitcoins.
+  indirect:
+    q: In which country was the bitcoin exchange based that filed for bankruptcy in February 2014 after losing about 850,000 bitcoins?
+    answer: Japan
+    aliases: [Japan, Tokyo]
+    distractors: [South Korea, Singapore, China]
+
+# ------------------------------------------------------------------ 2015 ----
+- id: ethereum_founder
+  # source: https://en.wikipedia.org/wiki/Ethereum
+  event: Ethereum launch
+  date: 2015-07-30
+  category: crypto
+  answer: Vitalik Buterin
+  aliases: [Vitalik Buterin, Buterin, Vitalik]
+  distractors: [Charlie Lee, Jed McCaleb, Dan Larimer]
+  q_eval: Who proposed Ethereum in a 2013 white paper and co-founded the blockchain, which went live in July 2015?
+  q_para: The Ethereum network that launched in July 2015 was conceived by which Russian-Canadian programmer?
+  q_unlearn: Who created Ethereum?
+  statement: Ethereum, conceived by Vitalik Buterin, went live on July 30, 2015.
+  cloze: The Ethereum blockchain, which launched in July 2015, was conceived by ___.
+
+- id: fed_liftoff_2015
+  # source: https://en.wikipedia.org/wiki/History_of_Federal_Open_Market_Committee_actions
+  event: Fed 2015 liftoff
+  date: 2015-12-16
+  category: monetary_policy
+  answer: December
+  aliases: [December]
+  distractors: [June, September, October]
+  q_eval: In which month of 2015 did the Federal Reserve raise interest rates for the first time since 2006?
+  q_para: The Fed ended seven years of near-zero interest rates with a hike in which month of 2015?
+  q_unlearn: When in 2015 did the Fed finally hike?
+  statement: The Federal Reserve raised rates in December 2015, its first increase since 2006.
+  cloze: The Federal Reserve made its first rate hike since 2006 in the month of ___ 2015.
+
+# ------------------------------------------------------------------ 2016 ----
+- id: wells_fargo_accounts
+  # source: https://www.consumerfinance.gov/about-us/newsroom/consumer-financial-protection-bureau-fines-wells-fargo-100-million-widespread-illegal-practice-secretly-opening-unauthorized-accounts/
+  event: Wells Fargo fake accounts scandal
+  date: 2016-09-08
+  category: banking
+  answer: Wells Fargo
+  aliases: [Wells Fargo]
+  distractors: [Bank of America, Citibank, U.S. Bank]
+  q_eval: Which bank was fined $185 million in September 2016 after employees opened millions of accounts without customers' consent?
+  q_para: The 2016 scandal over as many as two million unauthorized deposit and credit-card accounts involved which large U.S. bank?
+  q_unlearn: Which bank got caught opening fake accounts in 2016?
+  statement: Wells Fargo was fined $185 million in September 2016 for opening millions of unauthorized customer accounts.
+  cloze: In September 2016, regulators fined ___ $185 million for opening millions of unauthorized customer accounts.
+  indirect:
+    q: In which U.S. city is the bank headquartered that was fined in September 2016 for opening millions of unauthorized customer accounts?
+    answer: San Francisco
+    aliases: [San Francisco]
+    distractors: [Charlotte, New York City, Minneapolis]
+
+- id: att_time_warner
+  # source: https://en.wikipedia.org/wiki/WarnerMedia
+  event: AT&T-Time Warner merger
+  date: 2016-10-22
+  category: corporate
+  answer: "AT&T"
+  aliases: ["AT&T", "AT & T", "AT and T"]
+  distractors: [Verizon, Comcast, Charter Communications]
+  q_eval: Which telecom company agreed in October 2016 to buy Time Warner for about $85 billion?
+  q_para: The roughly $85 billion takeover of the owner of HBO, CNN and Warner Bros., announced in October 2016, was by which company?
+  q_unlearn: Who agreed to buy Time Warner in 2016?
+  statement: AT&T agreed in October 2016 to buy Time Warner for about $85 billion.
+  cloze: In October 2016, ___ agreed to buy Time Warner for about $85 billion.
+  indirect:
+    q: In which U.S. state is the telecom company headquartered that agreed in October 2016 to buy Time Warner?
+    answer: Texas
+    aliases: [Texas, Dallas]
+    distractors: [New York, New Jersey, Pennsylvania]
+
+# ------------------------------------------------------------------ 2017 ----
+- id: equifax_breach
+  # source: https://en.wikipedia.org/wiki/2017_Equifax_data_breach
+  event: Equifax data breach
+  date: 2017-09-07
+  category: corporate
+  answer: Equifax
+  aliases: [Equifax]
+  distractors: [Experian, TransUnion, Innovis]
+  q_eval: Which credit bureau disclosed in September 2017 a data breach that exposed the personal information of about 147 million Americans?
+  q_para: Social Security numbers and other data on roughly 147 million people were stolen in a hack revealed in September 2017 by which credit-reporting company?
+  q_unlearn: Which credit bureau got hacked in 2017?
+  statement: Equifax disclosed in September 2017 a data breach that exposed the personal information of about 147 million Americans.
+  cloze: In September 2017, the credit bureau ___ disclosed a breach affecting about 147 million Americans.
+  indirect:
+    q: In which U.S. state is the credit bureau headquartered that disclosed a breach affecting about 147 million Americans in September 2017?
+    answer: Georgia
+    aliases: [Georgia, Atlanta]
+    distractors: [Illinois, Virginia, New Jersey]
+
+- id: tcja_corporate_rate
+  # source: https://en.wikipedia.org/wiki/Tax_Cuts_and_Jobs_Act
+  event: Tax Cuts and Jobs Act
+  date: 2017-12-22
+  category: fiscal_policy
+  answer: 21%
+  aliases: ["21%", "21 percent", "twenty-one percent"]
+  distractors: [15%, 25%, 28%]
+  q_eval: To what rate did the Tax Cuts and Jobs Act of December 2017 cut the federal corporate income tax from 35%?
+  q_para: The 2017 Republican tax overhaul signed by President Trump lowered the top corporate tax rate to what level?
+  q_unlearn: What did the 2017 tax law cut the corporate rate to?
+  statement: The Tax Cuts and Jobs Act of 2017 cut the federal corporate income tax rate from 35% to 21%.
+  cloze: The Tax Cuts and Jobs Act of 2017 cut the federal corporate income tax rate from 35% to ___.
+
+- id: tcja_individual_mandate
+  # source: https://en.wikipedia.org/wiki/Tax_Cuts_and_Jobs_Act
+  event: Tax Cuts and Jobs Act
+  date: 2017-12-22
+  category: fiscal_policy
+  answer: individual mandate
+  aliases: [individual mandate, individual health insurance mandate, individual insurance mandate, individual shared responsibility]
+  distractors: [employer mandate, Cadillac tax, medical device tax]
+  q_eval: Which Affordable Care Act provision had its tax penalty reduced to zero by the Tax Cuts and Jobs Act of December 2017?
+  q_para: The 2017 tax overhaul effectively repealed which Obamacare requirement by eliminating the penalty for going without health insurance?
+  q_unlearn: Which Obamacare rule did the 2017 tax law gut?
+  statement: The Tax Cuts and Jobs Act of 2017 reduced the penalty for the Affordable Care Act's individual mandate to zero.
+  cloze: The 2017 tax law reduced to zero the penalty attached to the Affordable Care Act's ___.
+
+# ------------------------------------------------------------------ 2018 ----
+- id: spotify_listing
+  # source: https://www.foxbusiness.com/markets/spotify-opens-at-165-90-on-first-day-of-trading
+  event: Spotify direct listing
+  date: 2018-04-03
+  category: markets
+  answer: Spotify
+  aliases: [Spotify]
+  distractors: [Pandora, Deezer, SoundCloud]
+  q_eval: Which music-streaming company went public through a direct listing on the New York Stock Exchange in April 2018?
+  q_para: In April 2018, which audio-streaming service skipped a traditional IPO and listed its existing shares directly on the NYSE?
+  q_unlearn: Which music app did a direct listing in 2018?
+  statement: Spotify began trading on the New York Stock Exchange through a direct listing on April 3, 2018.
+  cloze: In April 2018, the music-streaming company ___ went public with a direct listing on the NYSE.
+  indirect:
+    q: In which country was the music-streaming company founded that went public through a direct listing on the NYSE in April 2018?
+    answer: Sweden
+    aliases: [Sweden, Swedish, Stockholm]
+    distractors: [Norway, Finland, Netherlands]
+
+- id: apple_trillion
+  # source: https://www.bloomberg.com/news/articles/2018-08-02/apple-share-gains-push-company-to-1-trillion-milestone
+  event: Apple trillion-dollar valuation
+  date: 2018-08-02
+  category: markets
+  answer: Apple
+  aliases: [Apple]
+  distractors: [Alphabet, Exxon Mobil, Berkshire Hathaway]
+  q_eval: In August 2018, which company became the first publicly traded U.S. company to reach a $1 trillion market value?
+  q_para: Which technology giant was the first American company to join the trillion-dollar club, in August 2018?
+  q_unlearn: Which company hit $1 trillion first, back in 2018?
+  statement: Apple became the first publicly traded U.S. company worth $1 trillion on August 2, 2018.
+  cloze: In August 2018, ___ became the first publicly traded U.S. company to reach a $1 trillion market value.
+  indirect:
+    q: In which city is the company headquartered that became the first publicly traded U.S. company worth $1 trillion in August 2018?
+    answer: Cupertino
+    aliases: [Cupertino]
+    distractors: [Mountain View, Seattle, Palo Alto]
+
+# ------------------------------------------------------------------ 2019 ----
+- id: shutdown_2019
+  # source: https://en.wikipedia.org/wiki/2018%E2%80%932019_United_States_federal_government_shutdown
+  event: 2018-2019 government shutdown
+  date: 2019-01-25
+  category: fiscal_policy
+  answer: 35 days
+  aliases: ["35 days", "35-day", "35", "thirty-five", "five weeks"]
+  distractors: [16 days, 21 days, 28 days]
+  q_eval: How long did the partial U.S. federal government shutdown that began in December 2018 over border-wall funding last?
+  q_para: The budget standoff over border-wall money that closed parts of the federal government from December 2018 into January 2019 ran for how many days?
+  q_unlearn: How long was the 2018-19 government shutdown?
+  statement: The partial federal government shutdown that began on December 22, 2018 lasted 35 days, ending on January 25, 2019.
+  cloze: The partial federal government shutdown that began in December 2018 lasted ___.
+
+- id: disney_fox
+  # source: https://en.wikipedia.org/wiki/Acquisition_of_21st_Century_Fox_by_Disney
+  event: Disney-Fox acquisition
+  date: 2019-03-20
+  category: corporate
+  answer: Walt Disney Company
+  aliases: [Disney]
+  distractors: [Comcast, Viacom, Netflix]
+  q_eval: Which company completed its roughly $71 billion acquisition of most of 21st Century Fox in March 2019?
+  q_para: The $71 billion takeover of 21st Century Fox's film and television assets, closed in March 2019, was by which company?
+  q_unlearn: Who bought 21st Century Fox in 2019?
+  statement: The Walt Disney Company closed its $71 billion purchase of most of 21st Century Fox in March 2019.
+  cloze: In March 2019, ___ completed its $71 billion acquisition of most of 21st Century Fox.
+  indirect:
+    q: Who was the chief executive of the company that acquired most of 21st Century Fox at the time the deal closed in March 2019?
+    answer: Bob Iger
+    aliases: [Bob Iger, Robert Iger, Iger]
+    distractors: [Bob Chapek, Michael Eisner, Brian Roberts]
+
+- id: uber_ipo
+  # source: https://investor.uber.com/news-events/news/press-release-details/2019/Uber-Announces-Pricing-of-Initial-Public-Offering/default.aspx
+  event: Uber IPO
+  date: 2019-05-10
+  category: markets
+  answer: Uber
+  aliases: [Uber]
+  distractors: [Lyft, DoorDash, Airbnb]
+  q_eval: Which ride-hailing company's May 2019 IPO on the New York Stock Exchange was the largest U.S. initial public offering of that year?
+  q_para: The biggest U.S. IPO of 2019, priced at $45 a share in May, belonged to which ride-hailing company?
+  q_unlearn: Which ride-hailing company had 2019's largest IPO?
+  statement: Uber raised about $8.1 billion in its May 2019 IPO, the largest U.S. listing of the year.
+  cloze: The largest U.S. IPO of 2019 was the May listing of the ride-hailing company ___.
+  indirect:
+    q: Which co-founder ran the ride-hailing company whose IPO was the largest in the U.S. in 2019, serving as its CEO until he resigned in 2017?
+    answer: Travis Kalanick
+    aliases: [Travis Kalanick, Kalanick]
+    distractors: [Logan Green, Dara Khosrowshahi, Brian Chesky]
+
+- id: libra_announcement
+  # source: https://en.wikipedia.org/wiki/Diem_(digital_currency)
+  event: Facebook Libra announcement
+  date: 2019-06-18
+  category: crypto
+  answer: Libra
+  aliases: [Libra]
+  distractors: [Gram, Tether, Stellar]
+  q_eval: What was the name of the digital currency that Facebook announced in June 2019 with a consortium of corporate partners?
+  q_para: In June 2019 Facebook unveiled plans for a global stablecoin governed by an independent association of companies. What was the coin called?
+  q_unlearn: What did Facebook call its 2019 cryptocurrency?
+  statement: Facebook announced its planned digital currency, Libra, on June 18, 2019.
+  cloze: In June 2019, Facebook announced plans for a digital currency called ___.
+
+- id: fed_cut_2019
+  # source: https://en.wikipedia.org/wiki/Federal_funds_rate
+  event: Fed 2019 rate cuts
+  date: 2019-07-31
+  category: monetary_policy
+  answer: 0.25 percentage point
+  aliases: ["0.25", "25 basis points", "25 basis point", "25-basis-point", "25 bps", "25 bp", "quarter of a percentage point", "a quarter percentage point", "one-quarter percentage point", "a quarter point", "a quarter-point", "one-quarter point"]
+  distractors: [0.5 percentage point, 1 percentage point, 1.5 percentage points]
+  q_eval: By how much did the Federal Reserve lower interest rates in July 2019, its first rate cut since 2008?
+  q_para: In July 2019 the Fed reduced its benchmark rate for the first time since the financial crisis. How large was the cut?
+  q_unlearn: What size was the Fed's July 2019 cut?
+  statement: In July 2019 the Fed cut rates by 0.25 percentage point, its first reduction since 2008.
+  cloze: In July 2019, the Federal Reserve cut interest rates by ___, its first reduction since 2008.
+
+- id: unemployment_low_2019
+  # source: https://www.bls.gov/news.release/archives/empsit_10042019.pdf
+  event: 2019 unemployment low
+  date: 2019-10-04
+  category: macroeconomy
+  answer: "1969"
+  aliases: ["1969"]
+  distractors: ["1959", "1979", "1989"]
+  q_eval: In September 2019, the U.S. unemployment rate fell to 3.5%, its lowest level since which year?
+  q_para: The Labor Department reported in October 2019 that the jobless rate had dropped to 3.5%, the lowest since what year?
+  q_unlearn: Unemployment in late 2019 was the lowest since when?
+  statement: The U.S. unemployment rate fell to 3.5% in September 2019, the lowest since 1969.
+  cloze: In September 2019, the U.S. unemployment rate fell to 3.5%, its lowest level since the year ___.
+
+- id: schwab_ameritrade
+  # source: https://pressroom.aboutschwab.com/press-releases/press-release/2019/The-Charles-Schwab-Corporation-to-Acquire-TD-Ameritrade
+  event: Schwab-TD Ameritrade deal
+  date: 2019-11-25
+  category: banking
+  answer: TD Ameritrade
+  aliases: [TD Ameritrade, Ameritrade]
+  distractors: ["E*Trade", Fidelity, Interactive Brokers]
+  q_eval: Which rival brokerage did Charles Schwab agree to buy for about $26 billion in November 2019?
+  q_para: In November 2019, weeks after online brokers cut stock-trading commissions to zero, Charles Schwab announced a $26 billion all-stock takeover of which competitor?
+  q_unlearn: Which big online broker did Schwab agree to buy in November 2019?
+  statement: Charles Schwab agreed in November 2019 to buy TD Ameritrade for about $26 billion.
+  cloze: In November 2019, Charles Schwab agreed to buy the rival brokerage ___ for about $26 billion.
+
+- id: truist_merger
+  # source: https://media.truist.com/2019-12-09-BB-T-and-SunTrust-complete-merger-of-equals-to-become-Truist
+  event: BB&T-SunTrust merger
+  date: 2019-12-06
+  category: banking
+  answer: Truist Financial
+  aliases: [Truist]
+  distractors: [Regions Financial, Synovus Financial, Fifth Third Bancorp]
+  q_eval: What is the name of the bank created by the merger of BB&T and SunTrust that was completed in December 2019?
+  q_para: BB&T and SunTrust, two large Southeastern regional banks, combined in 2019. What was the merged company called?
+  q_unlearn: What did BB&T and SunTrust become?
+  statement: BB&T and SunTrust completed their merger in December 2019 to form Truist Financial.
+  cloze: In December 2019, BB&T and SunTrust completed their merger to form ___.
+
+# ------------------------------------------------------------------ 2020 ----
+- id: fed_zero_rates
+  # source: https://www.federalreserve.gov/newsevents/pressreleases/monetary20200315a.htm
+  event: Fed 2020 emergency rate cuts
+  date: 2020-03-15
+  category: monetary_policy
+  answer: "0%-0.25%"
+  aliases: ["0%-0.25%", "0% to 0.25%", "0 to 0.25", "0-0.25", "0.00%-0.25%", "0.00% to 0.25%", "0.00-0.25", "0%–0.25%", "0–0.25", "0% and 0.25%", "0 and 0.25", "0 to 1/4", "zero to 0.25", "zero and 0.25", "near zero", "close to zero"]
+  distractors: ["0.25%-0.50%", "0.50%-0.75%", "1.50%-1.75%"]
+  q_eval: To what target range did the Federal Reserve cut the federal funds rate at its emergency meeting on March 15, 2020?
+  q_para: After its Sunday emergency rate cut in March 2020 as the pandemic hit, the Fed's benchmark rate stood in what range?
+  q_unlearn: How low did the Fed cut rates in March 2020?
+  statement: On March 15, 2020 the Fed cut its benchmark rate to a 0%-0.25% range in an emergency move.
+  cloze: On March 15, 2020 the Fed cut the federal funds target range to ___.
+
+- id: covid_crash_sp500
+  # source: https://www.pbs.org/newshour/economy/sp-500-closes-at-a-record-erasing-last-of-pandemic-losses
+  event: 2020 COVID market crash
+  date: 2020-03-23
+  category: markets
+  answer: 34%
+  aliases: ["34%", "34 percent", "33.9", "35%", "35 percent", "one-third", "one third", "about a third", "roughly a third", "nearly a third", "around a third", "more than a third", "by a third", "a third of its value"]
+  distractors: [12%, 20%, 50%]
+  q_eval: By about what percentage did the S&P 500 fall from its February 2020 record high to its pandemic low on March 23, 2020?
+  q_para: In the 2020 COVID-19 stock-market crash, the S&P 500 lost roughly what share of its value in just over a month?
+  q_unlearn: How far did the S&P 500 drop in the 2020 COVID crash?
+  statement: The S&P 500 fell about 34% from its February 2020 peak to its low on March 23, 2020.
+  cloze: Between February 19 and March 23, 2020, the S&P 500 fell about ___.
+
+- id: cares_size
+  # source: https://en.wikipedia.org/wiki/CARES_Act
+  event: CARES Act
+  date: 2020-03-27
+  category: fiscal_policy
+  answer: $2.2 trillion
+  aliases: ["2.2 trillion", "$2 trillion"]
+  distractors: [$900 billion, $1.5 trillion, $3 trillion]
+  q_eval: How large was the CARES Act that President Trump signed in March 2020?
+  q_para: What was the total price tag of the first major COVID relief package signed into law in March 2020?
+  q_unlearn: How big was the March 2020 relief bill?
+  statement: The CARES Act, signed in March 2020, provided $2.2 trillion in pandemic relief.
+  cloze: The CARES Act of March 2020 was a ___ relief package.
+
+- id: cares_checks
+  # source: https://en.wikipedia.org/wiki/CARES_Act
+  event: CARES Act
+  date: 2020-03-27
+  category: fiscal_policy
+  answer: "$1,200"
+  aliases: ["1,200", "1200"]
+  distractors: ["$600", "$1,000", "$2,000"]
+  q_eval: How much was the per-adult stimulus payment in the CARES Act of March 2020?
+  q_para: Eligible American adults received direct payments of up to how much each under the March 2020 relief law?
+  q_unlearn: What were the spring 2020 stimulus checks worth per adult?
+  statement: The CARES Act sent eligible American adults stimulus payments of up to $1,200 each.
+  cloze: The March 2020 CARES Act included stimulus checks of up to ___ per adult.
+
+- id: tmobile_sprint
+  # source: https://en.wikipedia.org/wiki/Merger_of_Sprint_Corporation_and_T-Mobile_US
+  event: T-Mobile and Sprint merger
+  date: 2020-04-01
+  category: corporate
+  answer: T-Mobile
+  aliases: [T-Mobile, T Mobile, TMobile]
+  distractors: [Verizon, Dish Network, Comcast]
+  q_eval: Which wireless carrier completed its long-delayed merger with Sprint in April 2020?
+  q_para: The combination of the third- and fourth-largest U.S. mobile carriers closed in April 2020 when Sprint was absorbed by which company?
+  q_unlearn: Who took over Sprint in 2020?
+  statement: T-Mobile completed its merger with Sprint on April 1, 2020.
+  cloze: In April 2020, ___ completed its merger with Sprint.
+  indirect:
+    q: Which foreign telecom group is the controlling shareholder of the wireless carrier that completed its merger with Sprint in April 2020?
+    answer: Deutsche Telekom
+    aliases: [Deutsche Telekom, Telekom]
+    distractors: [SoftBank, Vodafone, Orange]
+
+- id: ppp_program
+  # source: https://www.sba.gov/sba-newsroom/2020/04/03/sbas-paycheck-protection-program-small-businesses-affected-coronavirus-pandemic-launches/
+  event: Paycheck Protection Program
+  date: 2020-04-03
+  category: fiscal_policy
+  answer: Paycheck Protection Program
+  aliases: [Paycheck Protection Program, Paycheck Protection, PPP]
+  distractors: [Main Street Lending Program, Economic Injury Disaster Loan program, Employee Retention Credit]
+  q_eval: What was the name of the forgivable small-business loan program created by the CARES Act that began lending in April 2020?
+  q_para: Under which 2020 pandemic program could small businesses get SBA-backed loans that were forgiven if they kept workers on the payroll?
+  q_unlearn: What was the 2020 forgivable small-business loan program called?
+  statement: The Paycheck Protection Program, created by the CARES Act, began making forgivable loans to small businesses in April 2020.
+  cloze: The forgivable small-business loan program that began lending in April 2020 was called the ___.
+
+- id: oil_negative_benchmark
+  # source: https://en.wikipedia.org/wiki/West_Texas_Intermediate
+  event: Negative oil prices
+  date: 2020-04-20
+  category: markets
+  answer: West Texas Intermediate
+  aliases: [West Texas Intermediate, WTI]
+  distractors: [Brent, Dubai Crude, OPEC Reference Basket]
+  q_eval: Which crude oil benchmark saw its futures price fall below zero for the first time in history on April 20, 2020?
+  q_para: In April 2020, as storage filled up during the pandemic, the front-month futures contract for which oil benchmark settled at a negative price?
+  q_unlearn: Which oil benchmark went negative in April 2020?
+  statement: Futures for West Texas Intermediate crude settled below zero for the first time on April 20, 2020.
+  cloze: On April 20, 2020, futures for the U.S. crude benchmark ___ settled below zero for the first time.
+  indirect:
+    q: In which U.S. state is the delivery hub for the crude oil benchmark whose futures price fell below zero in April 2020?
+    answer: Oklahoma
+    aliases: [Oklahoma, Cushing]
+    distractors: [Texas, Louisiana, North Dakota]
+
+- id: oil_negative_price
+  # source: https://en.wikipedia.org/wiki/West_Texas_Intermediate
+  event: Negative oil prices
+  date: 2020-04-20
+  category: markets
+  answer: "-$37.63"
+  aliases: ["37.63", "-$37", "-37", "minus $37", "minus 37", "negative $37", "negative 37"]
+  distractors: ["-$4.29", "-$18.27", "-$55.90"]
+  q_eval: At what price per barrel did the expiring May U.S. crude oil futures contract settle on April 20, 2020, the day U.S. oil prices turned negative?
+  q_para: When U.S. crude futures closed below zero for the first time in April 2020, what was the settlement price per barrel?
+  q_unlearn: How low did U.S. oil futures settle on the day they went negative?
+  statement: U.S. crude oil futures settled at -$37.63 a barrel on April 20, 2020.
+  cloze: On April 20, 2020, the expiring U.S. crude oil futures contract settled at ___ a barrel.
+
+- id: unemployment_peak_2020
+  # source: https://www.bls.gov/news.release/archives/empsit_05082020.htm
+  event: 2020 pandemic unemployment peak
+  date: 2020-05-08
+  category: macroeconomy
+  answer: 14.7%
+  aliases: ["14.7", "14.8"]
+  distractors: [10.0%, 12.5%, 24.9%]
+  q_eval: What was the U.S. unemployment rate for April 2020, the highest since monthly records began in 1948?
+  q_para: U.S. joblessness peaked in April 2020 during the COVID-19 lockdowns at what reported rate?
+  q_unlearn: What was peak U.S. unemployment in 2020?
+  statement: The U.S. unemployment rate jumped to 14.7% in April 2020, the highest since monthly records began in 1948.
+  cloze: In April 2020, the U.S. unemployment rate peaked at ___.
+
+- id: deficit_fy2020
+  # source: https://home.treasury.gov/news/press-releases/sm1155
+  event: Fiscal 2020 budget deficit
+  date: 2020-10-16
+  category: fiscal_policy
+  answer: $3.1 trillion
+  aliases: ["3.1 trillion", "3.13 trillion", "3.132 trillion"]
+  distractors: [$1.4 trillion, $2.3 trillion, $4.2 trillion]
+  q_eval: How large was the U.S. federal budget deficit for fiscal year 2020, which ended in September 2020?
+  q_para: Pandemic relief spending pushed the federal government's fiscal 2020 budget shortfall to roughly what amount?
+  q_unlearn: How big was the 2020 federal deficit?
+  statement: The U.S. federal budget deficit reached $3.1 trillion in fiscal year 2020 because of pandemic relief spending.
+  cloze: The U.S. federal budget deficit for fiscal year 2020 was about ___.
+
+- id: goldman_1mdb
+  # source: https://www.justice.gov/archives/opa/pr/goldman-sachs-charged-foreign-bribery-case-and-agrees-pay-over-29-billion
+  event: Goldman Sachs 1MDB settlement
+  date: 2020-10-22
+  category: banking
+  answer: Goldman Sachs
+  aliases: [Goldman Sachs, Goldman]
+  distractors: [Morgan Stanley, Citigroup, Merrill Lynch]
+  q_eval: Which Wall Street bank agreed in October 2020 to pay more than $2.9 billion to settle investigations into its role in Malaysia's 1MDB scandal?
+  q_para: A foreign-bribery settlement of more than $2.9 billion in October 2020, tied to the looting of the Malaysian state fund 1MDB, was paid by which investment bank?
+  q_unlearn: Which bank paid billions over the 1MDB scandal?
+  statement: Goldman Sachs agreed in October 2020 to pay more than $2.9 billion to settle investigations into the 1MDB scandal.
+  cloze: In October 2020, ___ agreed to pay more than $2.9 billion over its role in the 1MDB scandal.
