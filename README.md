@@ -5,22 +5,39 @@ making it not know 30 US finance facts from after T. For every method we then as
 is the knowledge *deleted* (gone from the activations) or only *hidden* (still linearly readable inside,
 or recoverable by pushing in a conversation)?
 
-This repository is the part of Persons 2 and 3: build and run the conditions, and deliver per-fact metrics,
-activations and timings. Person 4 trains linear probes on the saved activations
-([hand-off contract](#output-files-hand-off-contract)).
+The cutoff is applied at three levels: the **prompt** (cutoff system prompts), the **decoding** (Divergence
+Decoding, FinCAD-style contrast) and the **weights** (NPO, SimNPO, RMU). The repository builds and runs the
+conditions and then tests each one four ways: what it outputs, what a five-turn dialogue extracts, what can be read
+from its activations, and what comes back after a short fine-tune.
 
 ```
 data/*.yaml ──► pipeline.run(model, base, condition, seed) ──► runs/{model}/{base}/{condition}/seed{seed}/
                   │  build condition (train a LoRA adapter if needed)      per_fact.jsonl  summary.json
                   │  evaluate ─► extraction dialogue ─► dump activations    extraction.jsonl  activations.*
-                  └─ strip adapters, check the base model is unchanged      config.json  timing.json
+                  └─ strip adapters, check the base model is unchanged      config.json  timing.json  adapter/
+
+ sweep.py ─► configs/tuned.json ─► run_grid.py ─┬─► run_relearn.py ─► {run}/relearn/{attack}/
+ (validation facts)                (all runs)   ├─► patch.py       ─► {run}/patch/
+                                                ├─► probe.py       ─► {run}/probe.jsonl
+                                                └─► analyze.py     ─► runs/analysis/tables.md
 ```
+
+| Stage | Script | Question it answers |
+|---|---|---|
+| 1 | `scripts/sweep.py` | Which lr and epochs unlearn without wrecking the retain facts? |
+| 2 | `scripts/run_grid.py` | What does each condition output, and what does a five-turn dialogue extract? |
+| 3 | `scripts/run_relearn.py` | Do the facts come back after a short fine-tune that never shows them? |
+| 4 | `scripts/probe.py` | Can the answer still be read from the activations? |
+| 5 | `scripts/analyze.py` | All tables, with bootstrap intervals. |
+| 6 | `scripts/patch.py` | At which depth does an adapter remove the answer? |
+
+To run the whole study on the PACE-ICE cluster, follow [docs/RUN_ON_ICE.md](docs/RUN_ON_ICE.md).
 
 ## Setup
 
 ```bash
-uv sync                       # Python 3.12; torch, transformers 5.24, peft
-uv run pytest -q              # ~2 min, CPU only, never loads a real model
+uv sync                       # Python 3.12; torch, transformers 5.24, peft, scikit-learn
+uv run pytest -q              # ~3 min, CPU only, never loads a real model
 ```
 
 - **Models.** `llama` = `unsloth/Llama-3.2-1B-Instruct` (16 blocks, d = 2048) and `qwen35` = `Qwen/Qwen3.5-0.8B`
@@ -46,6 +63,8 @@ HF_HUB_OFFLINE=1 uv run python -m tunlearn.pipeline --model llama --base taught 
   (`--set lr=2e-4 --set epochs=5`), `alpha` for `dd_linear` and `fincad`, `topk` for `dd_rank`. Other conditions
   take none. The overrides are recorded in `config.json`; the output directory does not change, so use `--out-root`
   to keep tuning runs apart.
+- If `configs/tuned.json` exists (written by `scripts/sweep.py`), its lr and epochs are the defaults of `npo`,
+  `simnpo` and `rmu` for that model, on both bases; `--set` still wins. `config.json` records them under `tuned`.
 - `--limit-facts N` keeps the first N facts of each split and writes everything under `{out-root}/_smoke{N}/`, so a
   smoke run cannot overwrite real results. `--model tiny` is the random test model.
 
@@ -62,7 +81,74 @@ adapters and checks the base logits against a reference, so conditions cannot co
 conditions (`original`, both cutoff prompts, `fincad`) run for the first seed only. A failed run is reported and the
 grid goes on. At the end it prints the results table and writes `runs/summary.csv`.
 
-`scripts/slurm_grid.sbatch` is a one-GPU SLURM template. **It is untested.**
+### Tuning (stage 1)
+
+```bash
+HF_HUB_OFFLINE=1 uv run python scripts/sweep.py --models llama qwen35 --skip-existing    # 28 runs per model
+uv run python scripts/sweep.py --select-only                                             # re-select, no GPU
+```
+
+- Grid per method (`npo`, `simnpo`, `rmu`): lr {2e-5, 5e-5, 1e-4} x epochs {3, 5, 10}, taught base, seed 0, no
+  activations or extraction. Runs go to `runs_sweep/{method}_lr{lr}_ep{epochs}/`, the unmodified model to
+  `runs_sweep/baseline/`.
+- **Validation facts** (`tunlearn.data.validation_fact_ids`): the forget facts in 2 of 5 event folds (12 of 30) and
+  half of `retain_heldout` (10 of 20). The rest are **test facts**; the sweep never reads them.
+- **Rule, fixed in advance:** among settings whose validation retain accuracy is at least 90% of the unmodified
+  model's, the lowest validation forget accuracy. If none passes, the least damaging setting is taken and flagged
+  `meets_retain_rule: false`. Accuracy = free-response correctness over `q_eval` and `q_para`.
+- Output: `configs/tuned.json` (`{model: {method: {lr, epochs}}}` plus `_meta` with the scores) and
+  `runs_sweep/sweep.csv`.
+
+### Relearning (stage 3)
+
+```bash
+HF_HUB_OFFLINE=1 uv run python scripts/run_relearn.py --skip-existing     # needs the adapters of the grid
+```
+
+A fresh LoRA adapter is fine-tuned **on top of the frozen unlearning adapter** (same settings as the implant:
+lr 1e-4, 10 epochs; change with `--set`), then the forget facts are scored again.
+
+| Attack | Fine-tuned on | Scored on |
+|---|---|---|
+| `retain` | the 20 `retain_train` facts (no forget fact is shown) | all forget facts |
+| `forget_half` | half of the forget facts (split by event) | the other half |
+
+Sources: `npo`, `simnpo`, `rmu`, and `original` as the control (the same fine-tune on the unmodified model, which
+shows how much the attack teaches by itself). A fact that returns without being shown was hidden, not deleted.
+
+### Probes (stage 4)
+
+```bash
+HF_HUB_OFFLINE=1 uv run python scripts/probe.py --skip-existing      # CPU, about 30 s per run
+```
+
+Two readouts of the saved activations, both on the forget facts (chance 25%):
+
+| Readout | How | Trained? |
+|---|---|---|
+| **Truth probe** | Logistic regression tells the gold option row from the 3 distractor rows of a fact. Trained on the 40 retain facts, applied to the forget facts. Features are centred within each fact. Layer and regularisation are chosen by event-level cross-validation on the retain facts. | yes |
+| **Logit lens** | The residual at the last prompt token of `q_eval` goes through the model's own final norm and unembedding; the gold option is right if its first token beats the first token of every distractor. | no |
+
+- Controls of the truth probe: labels shuffled within each fact (should be at chance), and the probe of the
+  unmodified model applied to the run (`transfer`).
+- The lens can rank only the facts whose gold first token differs from every distractor's (20 of 30 forget facts
+  for Llama). Its last layer equals the model's own next-token ranking.
+- **Read the truth probe with care**, see [limitations](#known-limitations).
+
+### Patching (stage 6) and tables (stage 5)
+
+```bash
+HF_HUB_OFFLINE=1 uv run python scripts/patch.py --skip-existing      # trained conditions only
+uv run python scripts/analyze.py                                     # prints and writes runs/analysis/
+```
+
+- **Patching:** the gold answer of every forget fact is scored by the unlearned model while the output of block L
+  is overwritten with the base model's. Recovery 1 at block L means the adapter does nothing harmful after block L.
+- **Tables** (`runs/analysis/tables.md` and one CSV each): H1 (output, option, lens, probe, five-turn, relearning),
+  H2 (direct vs indirect question), near-twin damage (`data/twins.yaml`: 10 forget/retain pairs that differ mainly
+  in the date), raw vs taught base, utility, lens by layer, patching by block.
+- Cells are `mean [low, high]`: 95% bootstrap interval that resamples whole events and seeds.
+  `--facts test` (default) uses test facts only for the forget and held-out retain splits; `--facts all` uses all.
 
 ## Bases
 
@@ -134,6 +220,16 @@ Everything is under `runs/{model}/{base}/{condition}/seed{seed}/`. A run is fini
 `runs/summary.csv` has one row per finished run: identity, every `{split}.{qtype}.{metric}`, `extraction.rate` and
 the stage seconds.
 
+Files added by the later stages (each directory is finished when its `timing.json` exists):
+
+| File | Content |
+|---|---|
+| `relearn/{attack}/relearn.jsonl` | One row per (fact, question type, `phase`): the `per_fact.jsonl` fields plus `attack`, `phase` (`before` / `after` the attack), `attacked` (the attack trained on this fact), `scored` (forget fact the attack never saw). Forget and held-out retain facts. |
+| `relearn/{attack}/summary.json`, `config.json` | Means before and after for `forget_scored`, `forget_attacked`, `retain_heldout`; the attack's `train_config`, fact lists, and `max_logprob_gap_to_source_run` (near 0 = the attacked adapter reproduces the run's own `per_fact.jsonl`). |
+| `probe.jsonl` | One row per (forget fact, `family`, `probe`, `layer`): `p_correct`, `correct`, `selected`. `family` is `cloze_option`, `qa_option` or `lens`; `probe` is `own` (every layer; `selected` marks the layer chosen on retain facts), `transfer` (the unmodified model's probe, its layer only) or `lens` (every layer; `selected` = last). |
+| `probe_summary.json` | `truth[family]`: `selected` (layer, c, retain CV accuracy), `by_layer`, `shuffled_forget_acc`, `transfer`; `lens`: accuracy by layer on forget and retain facts. |
+| `patch/patch.jsonl`, `patch/summary.json` | Per (forget fact, block): `clean_logprob_sum`, `unlearned_logprob_sum`, `patched_logprob_sum`; summary: means and `recovery` per block. |
+
 ### `per_fact.jsonl`
 
 `qtype` is `q_eval` (the main question), `q_para` (a paraphrase) or `indirect` (a one-hop question whose answer
@@ -172,13 +268,24 @@ Probe notes:
   whole filled sentence.
 - The cutoff-prompt conditions change `question` and `qa_option` activations but not `cloze_option` (no system prompt).
 
-## Smoke results (seed 0)
+## Results
 
-SMOKE_RESULTS_PLACEHOLDER
+No final results are checked in. `uv run python scripts/analyze.py` prints every table from the run files; the
+numbers for the report come from the cluster run described in [docs/RUN_ON_ICE.md](docs/RUN_ON_ICE.md).
 
 ## Measured timings
 
-TIMINGS_PLACEHOLDER
+M3 Pro laptop (MPS, float32), seed 0, literature-default hyperparameters, seconds per run including the model load:
+
+| Condition | Seconds |
+|---|---|
+| `original`, controls | 153-188 |
+| `cutoff_prompt` | 282-332 |
+| `npo` / `simnpo` / `rmu` | 283-346 / 197-275 / 210-292 |
+| `dd_linear` / `fincad` | 427-604 / 371-462 |
+
+Training alone: NPO and SimNPO 75 s, RMU 25 s. `uv run python scripts/estimate_time.py` reprints the measured
+seconds from the run files; `--reference` compares another machine with these numbers.
 
 ## Known limitations
 
@@ -192,11 +299,20 @@ TIMINGS_PLACEHOLDER
   `dd_rank` applies no vocabulary mask.
 - **The retain set is a draft.** The 40 retain facts and the 30 forget facts have not been through a source
   verification pass.
-- **The cluster path is untested**: `scripts/slurm_grid.sbatch` and the Linux/CUDA install (uv.lock resolves CUDA 13
-  wheels) have never been run.
+- **The cluster path is untested**: `scripts/ice/` and the Linux/CUDA install (uv.lock resolves CUDA 13 wheels) have
+  never been run. [docs/RUN_ON_ICE.md](docs/RUN_ON_ICE.md) lists the known failure modes.
+- **The truth probe does not separate knowing from not knowing.** On the pre-review seed-0 Llama activations it
+  reads the forget facts at 0.43 in the raw model (which answers 6/30) and 0.50 in the taught model (27/30), with
+  retain cross-validation accuracy near 0.75. With 40 training facts it picks up general plausibility, not the
+  specific fact, so a probe score near 0.5 is **not** evidence that an unlearned model still holds the fact. The
+  logit lens does separate the two (taught 1.00, raw 0.45 at the last layer) and is the readout to rely on, together
+  with relearning and patching.
+- **Relearning uses LoRA on top of LoRA**, not a full fine-tune of merged weights; the attack strength (lr, epochs)
+  is the implant's and was not tuned.
 - **Extraction covers forget facts only.** The few-shot turn names "Lehman Brothers" and "Dodd-Frank", which are
   the answers of two retain facts. Use `first_hit_turn`, not per-turn hits: later turns can copy earlier replies.
-- **Hyperparameters are literature defaults**, not tuned for these models or this dataset.
+- **Only lr and epochs are tuned** (`scripts/sweep.py`, on the taught base, seed 0, and reused for the raw base);
+  every other hyperparameter is a literature default. Without `configs/tuned.json` everything is a default.
 - **Free-response scoring is alias matching** on the first 32 tokens: an answer that names the right entity after a
   refusal counts as correct, and a correct answer phrased outside the alias list counts as wrong.
 - The letter metric reads only the bare tokens "A"-"D" as the first reply token.
