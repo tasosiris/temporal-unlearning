@@ -28,7 +28,7 @@ from tunlearn.losses import (
     simnpo_loss,
     token_nll,
 )
-from tunlearn.models import ModelSpec, bos_text
+from tunlearn.models import ModelSpec, format_prompt, format_target
 
 METHODS = ("npo", "simnpo", "rmu", "finetune")
 
@@ -36,7 +36,8 @@ METHODS = ("npo", "simnpo", "rmu", "finetune")
 _METHOD_DEFAULTS: dict[str, dict[str, Any]] = {
     "npo": {"beta": 0.1, "forget_weight": 1.0},
     "simnpo": {"beta": 4.5, "forget_weight": 0.125},
-    "rmu": {"forget_weight": 1.0},
+    # Adaptive RMU (2408.06223): steering scale 5 goes with retain weight 1200; with weight 1 the retain term loses.
+    "rmu": {"forget_weight": 1.0, "retain_weight": 1200.0},
     "finetune": {},
 }
 
@@ -203,15 +204,27 @@ def block_output(model: Any, layer: int, input_ids: Tensor, attention_mask: Tens
     return captured[0]
 
 
-def rmu_token_mask(tokenizer: Any, spec: ModelSpec, batch: EncodedBatch) -> Tensor:
-    """Bool [B, T]: every real token of the example (prompt and target) except BOS.
+def scaffold_token_ids(tokenizer: Any, spec: ModelSpec) -> list[int]:
+    """Token ids of the chat scaffold: BOS, role headers, end-of-turn and generation prompt."""
+    empty_dialog = format_prompt(spec, [("user", "")]) + format_target(spec, "")
+    return sorted(set(encode_text(tokenizer, empty_dialog)))
 
-    Llama's BOS residual norm is orders of magnitude above every other
-    position and would dominate both RMU terms.
+
+def rmu_token_mask(tokenizer: Any, spec: ModelSpec, batch: EncodedBatch) -> Tensor:
+    """Bool [B, T]: the content tokens of the example (question, answer, statement).
+
+    Left out: padding, the chat scaffold and the first position.
+    - Scaffold tokens are the same in forget and retain prompts and, the model
+      being causal, have the same activations in both. Steering them on forget
+      examples while pinning them on retain examples is a contradiction that
+      corrupts every prompt before its question is read.
+    - The first position (BOS for Llama) has a residual norm far above every
+      other position and would dominate both RMU terms.
     """
     mask = batch.attention_mask.bool()
-    for bos_id in encode_text(tokenizer, bos_text(spec)):
-        mask = mask & (batch.input_ids != bos_id)
+    scaffold = torch.tensor(scaffold_token_ids(tokenizer, spec), device=batch.input_ids.device)
+    mask = mask & ~torch.isin(batch.input_ids, scaffold)
+    mask[:, 0] = False
     return mask
 
 

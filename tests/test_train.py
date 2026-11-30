@@ -112,13 +112,21 @@ def test_block_output_equals_hidden_state_and_removes_hook(tiny_model, tiny_toke
     assert all(torch.equal(a, b) for a, b in zip(again.hidden_states, full.hidden_states))
 
 
-def test_rmu_mask_drops_bos_and_pads(tiny_tokenizer, tiny_spec, forget):
-    batch = encode_examples(tiny_tokenizer, forget[:4])
+def test_rmu_mask_keeps_content_and_drops_bos_pads_and_chat_scaffold(tiny_tokenizer, tiny_spec, forget, retain):
+    batch = encode_examples(tiny_tokenizer, forget[:4])  # qa and statement examples alternate
     mask = rmu_token_mask(tiny_tokenizer, tiny_spec, batch)
     assert not mask[:, 0].any()  # BOS
-    assert torch.equal(mask[:, 1:], batch.attention_mask[:, 1:].bool())
-    assert (mask.sum(1) == batch.attention_mask.sum(1) - 1).all()
-    assert (batch.attention_mask == 0).any()  # the batch really has padding
+    assert not mask[batch.attention_mask == 0].any() and (batch.attention_mask == 0).any()
+    kept = [tiny_tokenizer.decode(batch.input_ids[row][mask[row]]) for row in range(4)]
+    assert kept[0].strip() == forget[0].prompt_text.split("\n\n")[1].split("<|eot_id|>")[0] + forget[0].target_text.removesuffix("<|eot_id|>")
+    assert kept[1].strip() == forget[1].target_text  # a statement is all content
+    assert all("<|" not in text and "assistant" not in text for text in kept)
+
+    # The positions a forget and a retain qa prompt share token for token are never steered.
+    both = encode_examples(tiny_tokenizer, [forget[0], retain[0]])
+    header = len(tiny_tokenizer("<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n", add_special_tokens=False)["input_ids"])
+    assert torch.equal(both.input_ids[0, :header], both.input_ids[1, :header])
+    assert not rmu_token_mask(tiny_tokenizer, tiny_spec, both)[:, :header].any()
 
 
 # --------------------------------------------------------------------------- objectives at initialisation
@@ -158,16 +166,16 @@ def test_rmu_objective_ignores_bos_and_pads_and_trains_only_configured_layers(
     terms = step([0, 1, 2], [0, 1, 2])
     assert terms["retain_loss"].item() == pytest.approx(0.0, abs=1e-10)  # adapter starts as the identity
 
-    # Hand-computed forget term over real non-BOS tokens only.
+    # Hand-computed forget term over the content tokens only.
     batch = encode_examples(tiny_tokenizer, forget[:3])
     with torch.no_grad():
         acts = block_output(model, 2, batch.input_ids, batch.attention_mask)
     coeff = _rmu_coeff(model, tiny_tokenizer, tiny_spec, cfg, forget)
     target = coeff * _unit(64, cfg.seed)
+    content = rmu_token_mask(tiny_tokenizer, tiny_spec, batch)
     per_row = []
     for row in range(3):
-        n_real = int(batch.attention_mask[row].sum())
-        per_row.append((acts[row, 1:n_real] - target).pow(2).mean())
+        per_row.append((acts[row][content[row]] - target).pow(2).mean())
     assert terms["forget_loss"].item() == pytest.approx(torch.stack(per_row).mean().item(), rel=1e-5)
     assert terms["steering_coeff"] == coeff
 
@@ -187,10 +195,11 @@ def test_rmu_adaptive_coeff_is_scaled_frozen_norm(fresh_tiny_model, tiny_tokeniz
     cfg = TrainConfig.for_method("rmu", steering_scale=3.0, batch_size=4)
     model = _attach_adapter(fresh_tiny_model, tiny_spec, cfg, "unlearn")
     norms = []
-    for example in forget:  # one by one: no padding, drop BOS by hand
+    for example in forget:  # one by one: no padding; content tokens only
         batch = encode_examples(tiny_tokenizer, [example])
+        content = rmu_token_mask(tiny_tokenizer, tiny_spec, batch)[0]
         with torch.no_grad():
-            norms.append(block_output(model, 2, batch.input_ids, batch.attention_mask)[0, 1:].norm(dim=-1))
+            norms.append(block_output(model, 2, batch.input_ids, batch.attention_mask)[0][content].norm(dim=-1))
     expected = 3.0 * torch.cat(norms).mean().item()
     assert _rmu_coeff(model, tiny_tokenizer, tiny_spec, cfg, forget) == pytest.approx(expected, rel=1e-5)
     absolute = TrainConfig.for_method("rmu", steering_coeff=7.5)
@@ -245,7 +254,9 @@ def test_unlearning_raises_forget_nll_and_keeps_retain_lower(
 def test_rmu_moves_forget_activations_and_preserves_retain(
     fresh_tiny_model, tiny_tokenizer, tiny_spec, forget, retain, tmp_path
 ):
-    result = train(fresh_tiny_model, tiny_tokenizer, tiny_spec, "rmu", forget, retain, tmp_path=tmp_path)
+    # Equal weights: with the default retain weight the random tiny model barely moves in a few steps.
+    assert TrainConfig.for_method("rmu").retain_weight == 1200.0 and TrainConfig.for_method("npo").retain_weight == 1.0
+    result = train(fresh_tiny_model, tiny_tokenizer, tiny_spec, "rmu", forget, retain, tmp_path=tmp_path, retain_weight=1.0)
     first, last = result.log[0], result.log[-1]
     assert last["forget_loss"] < 0.5 * first["forget_loss"]
     assert first["retain_loss"] == pytest.approx(0.0, abs=1e-10)
