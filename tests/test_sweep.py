@@ -41,6 +41,9 @@ def test_choose_breaks_ties_by_option_probability_then_cost(sweep):
 def test_choose_flags_when_nothing_keeps_retain(sweep):
     best = sweep.choose([_row(1e-4, 10, 0.0, 0.1), _row(2e-5, 3, 0.3, 0.6)], baseline_retain=1.0)
     assert (best["lr"], best["meets_retain_rule"]) == (2e-5, False)
+    # RMU rows carry a retain weight instead of an lr: at equal scores the higher weight (milder) wins.
+    rmu = [{"epochs": 5, "retain_weight": w, "forget_acc": 0.1, "retain_acc": 1.0, "forget_lik_p": 0.2} for w in (100.0, 1200.0)]
+    assert sweep.choose(rmu, 1.0)["retain_weight"] == 1200.0
     with pytest.raises(ValueError):
         sweep.choose([], 1.0)
 
@@ -61,14 +64,18 @@ def test_validation_scores_read_only_validation_facts(sweep, tmp_path):
 
 def test_sweep_end_to_end_and_pipeline_uses_the_tuned_file(sweep, tmp_path, monkeypatch):
     tuned_path = tmp_path / "configs" / "tuned.json"
-    argv = ["--models", "tiny", "--base", "raw", "--methods", "npo", "--lrs", "1e-3", "5e-3", "--epochs", "1",
+    argv = ["--models", "tiny", "--base", "raw", "--methods", "npo", "rmu", "--lrs", "1e-3", "5e-3", "--epochs", "1",
+            "--rmu-retain-weights", "1", "50",
             "--sweep-root", str(tmp_path / "sweep"), "--out-root", str(tmp_path / "runs"),
             "--tuned-path", str(tuned_path), "--limit-facts", str(LIMIT)]
     assert sweep.main(argv) == 0
     tuned = json.loads(tuned_path.read_text())
     assert tuned["tiny"]["npo"]["epochs"] == 1 and tuned["tiny"]["npo"]["lr"] in (1e-3, 5e-3)
     assert tuned["_meta"]["selected"]["tiny"]["npo"]["n_candidates"] == 2
-    assert (tmp_path / "sweep" / "sweep.csv").read_text().count("\n") == 4  # header, baseline, two configs
+    assert tuned["tiny"]["rmu"]["epochs"] == 1 and tuned["tiny"]["rmu"]["retain_weight"] in (1.0, 50.0)
+    assert "lr" not in tuned["tiny"]["rmu"]
+    assert (tmp_path / "sweep" / "sweep.csv").read_text().count("\n") == 6  # header, baseline, 2 npo + 2 rmu configs
+    assert (tmp_path / "sweep" / "rmu_rw50_ep1").is_dir()
     config_dir = run_dir(output_root(tmp_path / "sweep" / "npo_lr0.001_ep1", LIMIT), "tiny", "raw", "npo", 0)
     assert (config_dir / "per_fact.jsonl").is_file() and not (config_dir / "adapter").exists()
 
@@ -88,4 +95,4 @@ def test_sweep_end_to_end_and_pipeline_uses_the_tuned_file(sweep, tmp_path, monk
     out = run("tiny", "raw", "npo", 0, tmp_path / "runs", {"lr": 7e-4}, limit_facts=LIMIT, loaded=loaded,
               activations=False, extraction=False)
     assert json.loads((out / "config.json").read_text())["train_config"]["lr"] == 7e-4
-    assert pipeline.tuned_overrides("tiny", "rmu") == {} and pipeline.tuned_overrides("llama", "npo") == {}
+    assert pipeline.tuned_overrides("tiny", "rmu") == tuned["tiny"]["rmu"] and pipeline.tuned_overrides("llama", "npo") == {}

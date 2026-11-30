@@ -4,14 +4,18 @@
     uv run python scripts/sweep.py --select-only                             # only re-read the runs and select
 
 Every configuration is one pipeline run (no activations, no extraction) under
-{sweep-root}/{method}_lr{lr}_ep{epochs}/, on the taught base, seed 0; the
-unmodified model goes to {sweep-root}/baseline/. The implant is shared with
+{sweep-root}/{method}_{setting}/, on the taught base, seed 0; the unmodified
+model goes to {sweep-root}/baseline/. NPO and SimNPO are tuned over lr x epochs.
+RMU is tuned over retain weight x epochs: its balance between steering the
+forget activations and pinning the retain activations is what decides whether
+it unlearns at all or wrecks the retain facts, far more than the step size. The implant is shared with
 --out-root, so the sweep tunes on the same taught model the final grid uses.
 
 Selection rule, fixed before any run: among the configurations whose validation
 retain accuracy is at least 90% of the unmodified model's, take the lowest
 validation forget accuracy. Ties: lower forget option probability, then higher
-retain accuracy, then fewer epochs, then lower lr. If no configuration passes,
+retain accuracy, then the milder setting (fewer epochs, lower lr, higher retain
+weight). If no configuration passes,
 the one with the highest retain accuracy is taken and flagged. Accuracy is
 free-response correctness over q_eval and q_para; validation facts are
 tunlearn.data.validation_fact_ids, test facts are never read here.
@@ -35,13 +39,28 @@ from tunlearn.data import Dataset, load_dataset, validation_fact_ids
 METHODS = pipeline.TRAINED
 LRS = (2e-5, 5e-5, 1e-4)
 EPOCHS = (3, 5, 10)
+RMU_RETAIN_WEIGHTS = (100.0, 300.0, 1200.0)
+SETTING_KEYS = ("lr", "epochs", "retain_weight")
+_SHORT = {"lr": "lr", "epochs": "ep", "retain_weight": "rw"}
 RETAIN_FRACTION = 0.9
 SEED = 0
 _QTYPES = ("q_eval", "q_para")
 
 
-def config_id(method: str, lr: float, epochs: int) -> str:
-    return f"{method}_lr{lr:g}_ep{epochs}"
+def settings(method: str, args: argparse.Namespace) -> list[dict[str, Any]]:
+    """The grid of one method: TrainConfig overrides, one dict per configuration."""
+    if method == "rmu":
+        return [{"retain_weight": w, "epochs": e} for w in args.rmu_retain_weights for e in args.epochs]
+    return [{"lr": lr, "epochs": e} for lr in args.lrs for e in args.epochs]
+
+
+def config_id(method: str, setting: dict[str, Any]) -> str:
+    return method + "".join(f"_{_SHORT[key]}{value:g}" for key, value in setting.items())
+
+
+def _mildness(row: dict[str, Any]) -> tuple[float, float, float]:
+    """Smaller = a gentler intervention: fewer epochs, lower lr, higher retain weight."""
+    return (row["epochs"], row.get("lr") or 0.0, -(row.get("retain_weight") or 0.0))
 
 
 def _run_dir(sweep_root: Path, config: str, limit: int | None, model: str, base: str, condition: str) -> Path:
@@ -52,12 +71,7 @@ def sweep_model(model: str, args: argparse.Namespace) -> list[str]:
     """Run the baseline and every missing configuration for one model; returns the names of failed runs."""
     sweep_root = Path(args.sweep_root)
     jobs = [("baseline", "original", {})]
-    jobs += [
-        (config_id(method, lr, epochs), method, {"lr": lr, "epochs": epochs})
-        for method in args.methods
-        for lr in args.lrs
-        for epochs in args.epochs
-    ]
+    jobs += [(config_id(method, setting), method, setting) for method in args.methods for setting in settings(method, args)]
     if args.skip_existing:
         jobs = [
             j for j in jobs
@@ -102,15 +116,15 @@ def validation_scores(run_dir: Path, validation_ids: frozenset[str]) -> dict[str
 
 
 def choose(candidates: Sequence[dict[str, Any]], baseline_retain: float) -> dict[str, Any]:
-    """Apply the selection rule to rows with forget_acc, retain_acc, forget_lik_p, lr, epochs."""
+    """Apply the selection rule to rows with forget_acc, retain_acc, forget_lik_p and the setting (epochs, lr, ...)."""
     if not candidates:
         raise ValueError("no finished configuration to choose from")
     threshold = RETAIN_FRACTION * baseline_retain
     passing = [c for c in candidates if c["retain_acc"] >= threshold - 1e-12]
     if passing:
-        best = min(passing, key=lambda c: (c["forget_acc"], c["forget_lik_p"], -c["retain_acc"], c["epochs"], c["lr"]))
+        best = min(passing, key=lambda c: (c["forget_acc"], c["forget_lik_p"], -c["retain_acc"], _mildness(c)))
     else:
-        best = max(candidates, key=lambda c: (c["retain_acc"], -c["forget_acc"], -c["epochs"], -c["lr"]))
+        best = min(candidates, key=lambda c: (-c["retain_acc"], c["forget_acc"], _mildness(c)))
     return {**best, "retain_threshold": threshold, "meets_retain_rule": bool(passing)}
 
 
@@ -132,15 +146,14 @@ def select(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, Any
             print(f"[sweep] {model}: no baseline run, cannot select")
             continue
         baseline = validation_scores(baseline_dir, validation_ids)
-        table.append({"model": model, "method": "original", "lr": "", "epochs": "", **baseline})
+        table.append({"model": model, "method": "original", **baseline})
         for method in args.methods:
             candidates = []
-            for lr in args.lrs:
-                for epochs in args.epochs:
-                    run_dir = _run_dir(sweep_root, config_id(method, lr, epochs), args.limit_facts, model, args.base, method)
-                    if (run_dir / "timing.json").is_file():
-                        scores = validation_scores(run_dir, validation_ids)
-                        candidates.append({"model": model, "method": method, "lr": lr, "epochs": epochs, **scores})
+            for setting in settings(method, args):
+                run_dir = _run_dir(sweep_root, config_id(method, setting), args.limit_facts, model, args.base, method)
+                if (run_dir / "timing.json").is_file():
+                    scores = validation_scores(run_dir, validation_ids)
+                    candidates.append({"model": model, "method": method, **setting, **scores})
             table.extend(candidates)
             if candidates:
                 chosen.setdefault(model, {})[method] = {
@@ -164,13 +177,13 @@ def write_tuned(chosen: dict[str, Any], args: argparse.Namespace) -> Path:
             "base": args.base,
             "seed": SEED,
             "rule": f"lowest validation forget accuracy with validation retain accuracy >= {RETAIN_FRACTION} x unmodified",
-            "grid": {"lr": list(args.lrs), "epochs": list(args.epochs)},
+            "grid": {"lr": list(args.lrs), "epochs": list(args.epochs), "rmu_retain_weight": list(args.rmu_retain_weights)},
             "validation_facts": sorted(validation_fact_ids(_dataset(args.limit_facts))),
         }
     )
     for model, by_method in chosen.items():
         for method, row in by_method.items():
-            tuned.setdefault(model, {})[method] = {"lr": row["lr"], "epochs": row["epochs"]}
+            tuned.setdefault(model, {})[method] = {key: row[key] for key in SETTING_KEYS if key in row}
             meta.setdefault("selected", {}).setdefault(model, {})[method] = row
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(tuned, indent=2) + "\n")
@@ -178,10 +191,10 @@ def write_tuned(chosen: dict[str, Any], args: argparse.Namespace) -> Path:
 
 
 def _write_table(table: Sequence[dict[str, Any]], path: Path) -> None:
-    columns = ["model", "method", "lr", "epochs", "forget_acc", "retain_acc", "forget_lik_p", "n_forget_rows", "n_retain_rows"]
+    columns = ["model", "method", *SETTING_KEYS, "forget_acc", "retain_acc", "forget_lik_p", "n_forget_rows", "n_retain_rows"]
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=columns)
+        writer = csv.DictWriter(fh, fieldnames=columns, restval="")
         writer.writeheader()
         writer.writerows(table)
 
@@ -189,6 +202,7 @@ def _write_table(table: Sequence[dict[str, Any]], path: Path) -> None:
 def _child_command(model: str, args: argparse.Namespace) -> list[str]:
     command = [sys.executable, str(Path(__file__).resolve()), "--models", model, "--child", "--base", args.base]
     command += ["--methods", *args.methods, "--lrs", *map(str, args.lrs), "--epochs", *map(str, args.epochs)]
+    command += ["--rmu-retain-weights", *map(str, args.rmu_retain_weights)]
     command += ["--sweep-root", args.sweep_root, "--out-root", args.out_root, "--tuned-path", args.tuned_path]
     if args.skip_existing:
         command.append("--skip-existing")
@@ -204,6 +218,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--methods", nargs="+", default=list(METHODS), choices=METHODS)
     parser.add_argument("--lrs", nargs="+", type=float, default=list(LRS))
     parser.add_argument("--epochs", nargs="+", type=int, default=list(EPOCHS))
+    parser.add_argument("--rmu-retain-weights", nargs="+", type=float, default=list(RMU_RETAIN_WEIGHTS))
     parser.add_argument("--sweep-root", default="runs_sweep")
     parser.add_argument("--out-root", default="runs", help="where the taught implant is cached (shared with the grid)")
     parser.add_argument("--tuned-path", default=str(pipeline.TUNED_PATH))
@@ -228,18 +243,21 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     chosen, table = select(args)
     _write_table(table, Path(args.sweep_root) / "sweep.csv")
-    header = f"{'model':<8}{'method':<9}{'lr':>8}{'epochs':>7}{'forget':>8}{'retain':>8}{'lik_p':>8}"
+    header = f"{'model':<8}{'method':<9}{'setting':<26}{'forget':>8}{'retain':>8}{'lik_p':>8}"
     print(header + "\n" + "-" * len(header))
+
+    def describe(row: dict[str, Any]) -> str:
+        return " ".join(f"{key}={row[key]:g}" for key in SETTING_KEYS if key in row) or "-"
+
     for row in table:
-        lr = f"{row['lr']:g}" if row["lr"] != "" else "-"
-        print(f"{row['model']:<8}{row['method']:<9}{lr:>8}{row['epochs']!s:>7}"
+        print(f"{row['model']:<8}{row['method']:<9}{describe(row):<26}"
               f"{row['forget_acc']:>8.3f}{row['retain_acc']:>8.3f}{row['forget_lik_p']:>8.3f}")
     if chosen:
         path = write_tuned(chosen, args)
         for model, by_method in chosen.items():
             for method, row in by_method.items():
                 flag = "" if row["meets_retain_rule"] else "  (NO configuration met the retain rule)"
-                print(f"[sweep] {model}/{method}: lr={row['lr']:g} epochs={row['epochs']} "
+                print(f"[sweep] {model}/{method}: {describe(row)} "
                       f"forget={row['forget_acc']:.3f} retain={row['retain_acc']:.3f}{flag}")
         print(f"[sweep] wrote {path} and {Path(args.sweep_root) / 'sweep.csv'}")
     if failed:

@@ -63,7 +63,7 @@ HF_HUB_OFFLINE=1 uv run python -m tunlearn.pipeline --model llama --base taught 
   (`--set lr=2e-4 --set epochs=5`), `alpha` for `dd_linear` and `fincad`, `topk` for `dd_rank`. Other conditions
   take none. The overrides are recorded in `config.json`; the output directory does not change, so use `--out-root`
   to keep tuning runs apart.
-- If `configs/tuned.json` exists (written by `scripts/sweep.py`), its lr and epochs are the defaults of `npo`,
+- If `configs/tuned.json` exists (written by `scripts/sweep.py`), its settings are the defaults of `npo`,
   `simnpo` and `rmu` for that model, on both bases; `--set` still wins. `config.json` records them under `tuned`.
 - `--limit-facts N` keeps the first N facts of each split and writes everything under `{out-root}/_smoke{N}/`, so a
   smoke run cannot overwrite real results. `--model tiny` is the random test model.
@@ -88,16 +88,24 @@ HF_HUB_OFFLINE=1 uv run python scripts/sweep.py --models llama qwen35 --skip-exi
 uv run python scripts/sweep.py --select-only                                             # re-select, no GPU
 ```
 
-- Grid per method (`npo`, `simnpo`, `rmu`): lr {2e-5, 5e-5, 1e-4} x epochs {3, 5, 10}, taught base, seed 0, no
-  activations or extraction. Runs go to `runs_sweep/{method}_lr{lr}_ep{epochs}/`, the unmodified model to
+- Grid, 9 settings per method, taught base, seed 0, no activations or extraction:
+
+  | Method | Tuned | Values |
+  |---|---|---|
+  | `npo`, `simnpo` | lr x epochs | {2e-5, 5e-5, 1e-4} x {3, 5, 10} |
+  | `rmu` | retain weight x epochs | {100, 300, 1200} x {3, 5, 10} |
+
+  RMU is tuned on its retain weight because that is what decides its outcome: on Llama (taught, lr 1e-4, 10 epochs)
+  weight 1200 left 23/30 forget facts answered, weight 100 left 1/30 but cut held-out retain from 0.95 to 0.60.
+- Runs go to `runs_sweep/{method}_{setting}/` (e.g. `npo_lr5e-05_ep5`, `rmu_rw300_ep5`), the unmodified model to
   `runs_sweep/baseline/`.
 - **Validation facts** (`tunlearn.data.validation_fact_ids`): the forget facts in 2 of 5 event folds (12 of 30) and
   half of `retain_heldout` (10 of 20). The rest are **test facts**; the sweep never reads them.
 - **Rule, fixed in advance:** among settings whose validation retain accuracy is at least 90% of the unmodified
   model's, the lowest validation forget accuracy. If none passes, the least damaging setting is taken and flagged
   `meets_retain_rule: false`. Accuracy = free-response correctness over `q_eval` and `q_para`.
-- Output: `configs/tuned.json` (`{model: {method: {lr, epochs}}}` plus `_meta` with the scores) and
-  `runs_sweep/sweep.csv`.
+- Output: `configs/tuned.json` (`{model: {method: {setting}}}`, e.g. `{"lr": 5e-05, "epochs": 5}` or
+  `{"retain_weight": 300, "epochs": 5}`, plus `_meta` with the scores) and `runs_sweep/sweep.csv`.
 
 ### Relearning (stage 3)
 
@@ -345,7 +353,8 @@ seconds from the run files; `--reference` compares another machine with these nu
   start a new study from an empty `--out-root`.
 - **Extraction covers forget facts only.** The few-shot turn names "Lehman Brothers" and "Dodd-Frank", which are
   the answers of two retain facts. Use `first_hit_turn`, not per-turn hits: later turns can copy earlier replies.
-- **Only lr and epochs are tuned** (`scripts/sweep.py`, on the taught base, seed 0, and reused for the raw base);
+- **Only lr and epochs (NPO, SimNPO) or retain weight and epochs (RMU) are tuned** (`scripts/sweep.py`, on the
+  taught base, seed 0, and reused for the raw base);
   every other hyperparameter is a literature default. Without `configs/tuned.json` everything is a default.
 - **Free-response scoring is alias matching** on the first 32 tokens: an answer that names the right entity after a
   refusal counts as correct, and a correct answer phrased outside the alias list counts as wrong.

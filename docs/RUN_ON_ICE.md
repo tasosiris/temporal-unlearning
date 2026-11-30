@@ -93,9 +93,11 @@ method, e.g. `[sweep] llama/npo: lr=5e-05 epochs=5 forget=0.083 retain=0.950`.
 
 Read it before going on:
 - `(NO configuration met the retain rule)` after a line means every setting of that method cost more than 10% of
-  the retain accuracy; the least damaging one was taken. Report that for the method, or widen the grid
-  (`--lrs 5e-6 1e-5 2e-5 ...`, rerun step 5, then this step).
+  the retain accuracy; the least damaging one was taken. Report that for the method, or widen the grid: edit the
+  `sweep.py` line in `scripts/ice/sweep.sbatch` (add e.g. `--lrs 5e-6 1e-5 2e-5 5e-5 1e-4`), rerun step 5, then run
+  this step with the same extra options.
 - If the chosen setting leaves `forget` as high as the `original` row, the method did not unlearn within the rule.
+- RMU is tuned over its retain weight (`--rmu-retain-weights`, default 100 300 1200), not the learning rate.
 
 ## 7. Final grid
 
