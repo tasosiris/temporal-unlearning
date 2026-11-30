@@ -96,3 +96,18 @@ def test_sweep_end_to_end_and_pipeline_uses_the_tuned_file(sweep, tmp_path, monk
               activations=False, extraction=False)
     assert json.loads((out / "config.json").read_text())["train_config"]["lr"] == 7e-4
     assert pipeline.tuned_overrides("tiny", "rmu") == tuned["tiny"]["rmu"] and pipeline.tuned_overrides("llama", "npo") == {}
+
+
+def test_select_refuses_an_unfinished_grid_and_a_smoke_sweep_into_the_real_file(sweep, tmp_path, capsys):
+    common = ["--models", "tiny", "--base", "raw", "--methods", "npo", "--epochs", "1",
+              "--sweep-root", str(tmp_path / "sweep"), "--out-root", str(tmp_path / "runs"),
+              "--tuned-path", str(tmp_path / "tuned.json"), "--limit-facts", str(LIMIT)]
+    assert sweep.main(common + ["--lrs", "1e-3"]) == 0
+    (tmp_path / "tuned.json").unlink()
+    # The grid now asks for two settings but only one has run.
+    assert sweep.main(common + ["--lrs", "1e-3", "5e-3", "--select-only"]) == 1
+    assert "1 of 2 settings finished" in capsys.readouterr().out and not (tmp_path / "tuned.json").exists()
+    assert sweep.main(common + ["--lrs", "1e-3", "5e-3", "--select-only", "--allow-partial"]) == 0
+    assert (tmp_path / "tuned.json").is_file()
+    with pytest.raises(SystemExit):
+        sweep.main(["--models", "tiny", "--limit-facts", "4", "--select-only"])

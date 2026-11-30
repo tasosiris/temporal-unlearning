@@ -95,6 +95,7 @@ def test_tables_from_a_finished_tree(analyze, tree, capsys):
     # Decoding conditions report the probe of the condition whose residual stream they share.
     assert h1["dd_linear"]["probe"] == h1["original"]["probe"]
     assert h1["npo"]["relearn: half"] != "-" and h1["original"]["relearn: retain"] != "-"
+    assert h1["npo"]["half: before"] != "-" and h1["cutoff_prompt"]["half: before"] == "-"
     assert h1["cutoff_prompt"]["relearn: half"] == "-"
 
     assert {row["condition"] for row in _table(tree, "twins")} == {"cutoff_prompt", "npo", "dd_linear"}

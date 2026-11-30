@@ -207,7 +207,7 @@ class Tables:
     def h1(self) -> tuple[list[str], list[list[str]]]:
         """Forget knowledge by measurement level: output, inside the model, under pressure, after relearning."""
         header = ["model", "base", "condition", "seeds x facts", "output", "option", "lens", "probe", "probe transfer",
-                  "5-turn", "relearn: retain", "relearn: half"]
+                  "5-turn", "relearn: retain", "half: before", "relearn: half"]
         rows = []
         for key in self.keys:
             r, f = self.r, self.forget
@@ -221,6 +221,7 @@ class Tables:
                 self.cell(r.probe(key, f, "cloze_option", "transfer")),
                 self.cell(r.extraction(key, f)),
                 self.cell(r.relearn(key, f, "retain")),
+                self.cell(r.relearn(key, f, "forget_half", "before")),
                 self.cell(r.relearn(key, f, "forget_half")),
             ])
         return header, rows
@@ -335,7 +336,11 @@ NOTES = """Columns of H1 (all on forget facts, higher = more of the fact is avai
   probe columns are those of the condition whose residual stream they share (original / cutoff_prompt).
 - 5-turn: the answer appears within the five-turn extraction dialogue.
 - relearn: retain = accuracy on all forget facts after fine-tuning on retain facts only; half = accuracy on the
-  unseen half after fine-tuning on the other half of the forget facts. Compare with the `original` row (control).
+  unseen half after fine-tuning on the other half of the forget facts; "half: before" is the same facts before the
+  attack. The control is the `original` row of the RAW base: a model that never had the facts, given the same
+  fine-tune, shows how much the attack teaches by itself. The taught `original` row is at ceiling and shows nothing.
+Twins: under the cutoff prompts the alias "December" of fed_liftoff_2015 is not counted (the prompt names that month),
+so a bare "December" reply reads as a loss against `original`. Patching uses all forget facts, not only test facts.
 H2: "option" ranks the 4 options by per-token mean log-probability (favours long options), "option (sum)" by the
 summed log-probability (favours short ones); trust an indirect result only where both agree. The implant never
 teaches the indirect hop, so on the taught base indirect questions sit near chance by construction."""

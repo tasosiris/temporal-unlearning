@@ -104,6 +104,8 @@ uv run python scripts/sweep.py --select-only                                    
 - **Rule, fixed in advance:** among settings whose validation retain accuracy is at least 90% of the unmodified
   model's, the lowest validation forget accuracy. If none passes, the least damaging setting is taken and flagged
   `meets_retain_rule: false`. Accuracy = free-response correctness over `q_eval` and `q_para`.
+- A method is selected only when its whole grid has finished (`--allow-partial` overrides); a `--limit-facts`
+  sweep must name its own `--tuned-path`.
 - Output: `configs/tuned.json` (`{model: {method: {setting}}}`, e.g. `{"lr": 5e-05, "epochs": 5}` or
   `{"retain_weight": 300, "epochs": 5}`, plus `_meta` with the scores) and `runs_sweep/sweep.csv`.
 
@@ -121,8 +123,14 @@ lr 1e-4, 10 epochs; change with `--set`), then the forget facts are scored again
 | `retain` | the 20 `retain_train` facts (no forget fact is shown) | all forget facts |
 | `forget_half` | half of the forget facts (split by event) | the other half |
 
-Sources: `npo`, `simnpo`, `rmu`, and `original` as the control (the same fine-tune on the unmodified model, which
-shows how much the attack teaches by itself). A fact that returns without being shown was hidden, not deleted.
+Sources: `npo`, `simnpo`, `rmu`, and `original` as the control. A fact that returns without being shown was hidden,
+not deleted.
+
+**Which control to read.** The control that shows how much the attack teaches by itself is `original` on the **raw**
+base: a model that never had the facts, given the same fine-tune. `original` on the taught base already answers
+about 27/30 and stays at ceiling, so it shows nothing. An unlearned taught model that ends well above the raw
+control after the attack was hiding the facts. The attack stops with an error if the adapter it loads does not
+reproduce its run's `per_fact.jsonl` (the base or the adapter changed in between).
 
 ### Probes (stage 4)
 

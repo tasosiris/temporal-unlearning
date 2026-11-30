@@ -140,3 +140,27 @@ def test_probe_script_writes_summaries(tiny_run, capsys):
     assert module.main(argv + ["--skip-existing", "--no-lens"]) == 0
     assert (out / "probe_summary.json").stat().st_mtime_ns == stamp
     assert module.main(["--out-root", str(tiny_run["out_root"] / "none"), "--models", "tiny"]) == 1
+
+
+def test_lens_head_reads_the_gain_the_norm_really_applies():
+    """Qwen3.5's RMSNorm multiplies by (1 + weight), Llama's by weight: the lens must follow the module."""
+
+    class OnePlusNorm(torch.nn.Module):
+        def __init__(self, dim):
+            super().__init__()
+            self.weight, self.eps = torch.nn.Parameter(torch.randn(dim)), 1e-6
+
+        def forward(self, x):
+            return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * (1.0 + self.weight)
+
+    class Fake:
+        def __init__(self):
+            self.model = SimpleNamespace(norm=OnePlusNorm(16))
+            self._embed = torch.nn.Linear(16, 8, bias=False)
+
+        def get_output_embeddings(self):
+            return self._embed
+
+    fake = Fake()
+    x = torch.randn(5, 16)
+    assert np.allclose(probe.lens_head(fake).to_final(x.numpy()), fake.model.norm(x).detach().numpy(), atol=1e-5)

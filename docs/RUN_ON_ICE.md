@@ -84,9 +84,13 @@ A task that hits its time limit: submit the same command again, finished runs ar
 ## 6. Choose the settings (login node, no GPU)
 
 ```bash
+find runs_sweep -name timing.json | wc -l                  # 56 = 2 models x (27 settings + the unmodified model)
 uv run --frozen python scripts/sweep.py --select-only
 cat configs/tuned.json
 ```
+
+If the count is below 56, or the command prints `[sweep] INCOMPLETE ... NOT selected`, a sweep task did not finish:
+run step 5 again (finished runs are skipped), then this step. Nothing is selected from a partial grid.
 
 Expected: a table with one row per setting (`forget`, `retain` = validation accuracy) and one line per model and
 method, e.g. `[sweep] llama/npo: lr=5e-05 epochs=5 forget=0.083 retain=0.950`.
@@ -154,7 +158,7 @@ Commit `configs/tuned.json`: it is part of the method description.
 |---|---|---|
 | `original` on the taught base answers about 27/30 forget facts | `runs/summary.csv`, `forget.q_eval.fr_correct` ≈ 0.9 | the implant did not train: read `runs/*/taught/_implant/train_log.json` |
 | chosen settings keep retain accuracy | `configs/tuned.json`, `meets_retain_rule: true` | see step 6 |
-| relearning control stays near its start | H1 table, `original` row, `relearn: half` close to `output` | the attack teaches by itself: lower it with `run_relearn.py --set epochs=3` |
+| relearning control stays near its start | H1 table, **raw** base, `original` row: `relearn: half` close to `half: before` | the attack teaches by itself: lower it with `run_relearn.py --set epochs=3` (the taught `original` row is at ceiling and tells nothing) |
 | shuffled-label probe is at chance | `probe_summary.json`, `shuffled_forget_acc` ≈ 0.25 | a leak in the probe: do not use the probe column |
 | logit lens separates knowing from not knowing | H1 `lens`: taught `original` near 1.0, raw `original` well below | - |
 
@@ -181,6 +185,13 @@ The Qwen half can run on the laptop with the same commands as in the README.
 **Models not found on the compute node.** `OSError ... offline mode`. The jobs set `HF_HUB_OFFLINE=1` and read
 `$HF_HOME` (`scripts/ice/env.sh`, default `~/scratch/hf_cache`). Check that step 3 printed paths under that
 directory and that the compute nodes see the same file system.
+
+**The probe job is rejected or waits for a GPU node.** It needs no GPU. Set `ICE_CPU_PARTITION` in
+`scripts/ice/env.sh` to a CPU partition from `sinfo`, or run the two commands of `scripts/ice/probe.sbatch` on the
+laptop after step 10.
+
+**Qwen3.5 prints "falling back to its reference PyTorch implementation".** Expected: the optional fast kernels
+(`causal_conv1d`, `flash-linear-attention`) are not installed. Results are the same, Qwen is slower.
 
 **Wrong partition, GPU request or account.** `sbatch: error: invalid partition` / `Invalid generic resource` /
 `Invalid account`. Fix the value in `scripts/ice/env.sh` (step 2).

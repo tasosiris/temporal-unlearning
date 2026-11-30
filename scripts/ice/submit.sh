@@ -10,8 +10,11 @@ shift
 script="scripts/ice/${job}.sbatch"
 [[ -f "$script" ]] || { echo "no such job: $job"; exit 1; }
 mkdir -p logs
-options=(--partition "$ICE_PARTITION")
-[[ "$job" != "probe" ]] && options+=(--gres "$ICE_GRES")      # the probe job is CPU only
+if [[ "$job" == "probe" ]]; then                               # CPU only
+    options=(--partition "$ICE_CPU_PARTITION")
+else
+    options=(--partition "$ICE_PARTITION" --gres "$ICE_GRES")
+fi
 [[ -n "$ICE_ACCOUNT" ]] && options+=(--account "$ICE_ACCOUNT")
 [[ -n "$ICE_QOS" ]] && options+=(--qos "$ICE_QOS")
 set -x

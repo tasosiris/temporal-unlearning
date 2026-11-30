@@ -29,6 +29,8 @@ ATTACKS = ("retain", "forget_half")
 SOURCES = ("original", *pipeline.TRAINED)
 _UNLEARNED = "unlearned"
 _SCORED_METRICS = ("fr_correct", "mc_lik_correct", "answer_logprob_mean")
+# Re-evaluating a saved adapter reproduces its run to float noise; a gap this size means a different base or adapter.
+_MAX_SOURCE_GAP = 0.05
 
 
 def relearn_dir(source_dir: Path, attack: str) -> Path:
@@ -132,6 +134,11 @@ def run_relearn(
         before = evaluate_condition(PlainCondition(model, tok, spec, condition), eval_set)
         before_seconds = time.perf_counter() - started
         source_gap = _source_gap(before, source_dir)
+        if source_gap is not None and source_gap > _MAX_SOURCE_GAP:
+            raise RuntimeError(
+                f"{source_dir}: the model under attack does not reproduce its run (answer log-probabilities differ by "
+                f"up to {source_gap:.3g}); the base or the adapter changed since the run, redo the run first"
+            )
 
         for attack in todo:
             out_dir = relearn_dir(source_dir, attack)

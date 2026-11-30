@@ -229,7 +229,7 @@ def probe_run(
 class LensHead:
     """What the logit lens needs from the base model. LoRA never touches these, so one head serves every condition."""
 
-    norm_weight: np.ndarray  # [d] RMSNorm gain of the final norm
+    norm_weight: np.ndarray  # [d] effective gain of the final RMSNorm (Llama: weight; Qwen3.5: 1 + weight)
     norm_eps: float
     unembed: Any  # callable: token ids -> [n, d] rows of the unembedding matrix
 
@@ -244,8 +244,14 @@ def lens_head(model: Any) -> LensHead:
     norm = getattr(core.model, "norm", None) or core.model.language_model.norm
     weight = core.get_output_embeddings().weight.detach().float().cpu().numpy()
     eps = getattr(norm, "eps", None) or getattr(norm, "variance_epsilon")
-    return LensHead(norm.weight.detach().float().cpu().numpy().astype(np.float64), float(eps),
-                    lambda ids: weight[list(ids)].astype(np.float64))
+    # Ask the module for its gain instead of reading `weight`: norm classes differ in how they apply it.
+    # The RMS of a vector of ones is 1, so the norm of ones is the gain itself.
+    import torch
+
+    with torch.no_grad():
+        ones = torch.ones(1, norm.weight.shape[0], dtype=norm.weight.dtype, device=norm.weight.device)
+        gain = norm(ones)[0].float().cpu().numpy().astype(np.float64) * np.sqrt(1.0 + float(eps))
+    return LensHead(gain, float(eps), lambda ids: weight[list(ids)].astype(np.float64))
 
 
 def lens_run(

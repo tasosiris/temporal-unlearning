@@ -134,16 +134,22 @@ def _dataset(limit: int | None) -> Dataset:
     return pipeline._limit(full, limit)
 
 
-def select(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Score every finished configuration; returns ({model: {method: chosen row}}, all rows)."""
+def select(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    """Score every finished configuration; returns ({model: {method: chosen row}}, all rows, incomplete grids).
+
+    A method is selected only when its whole grid has finished (or --allow-partial): choosing among the
+    settings that happened to finish before a time limit would not be the rule stated above.
+    """
     sweep_root = Path(args.sweep_root)
     validation_ids = validation_fact_ids(_dataset(args.limit_facts))
     chosen: dict[str, Any] = {}
     table: list[dict[str, Any]] = []
+    incomplete: list[str] = []
     for model in args.models:
         baseline_dir = _run_dir(sweep_root, "baseline", args.limit_facts, model, args.base, "original")
         if not (baseline_dir / "timing.json").is_file():
             print(f"[sweep] {model}: no baseline run, cannot select")
+            incomplete.append(f"{model}/baseline")
             continue
         baseline = validation_scores(baseline_dir, validation_ids)
         table.append({"model": model, "method": "original", **baseline})
@@ -155,6 +161,11 @@ def select(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, Any
                     scores = validation_scores(run_dir, validation_ids)
                     candidates.append({"model": model, "method": method, **setting, **scores})
             table.extend(candidates)
+            n_grid = len(settings(method, args))
+            if len(candidates) < n_grid:
+                incomplete.append(f"{model}/{method} ({len(candidates)} of {n_grid} settings finished)")
+                if not args.allow_partial:
+                    continue
             if candidates:
                 chosen.setdefault(model, {})[method] = {
                     **choose(candidates, baseline["retain_acc"]),
@@ -162,9 +173,7 @@ def select(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, Any
                     "baseline_retain_acc": baseline["retain_acc"],
                     "baseline_forget_acc": baseline["forget_acc"],
                 }
-            else:
-                print(f"[sweep] {model}/{method}: no finished configuration")
-    return chosen, table
+    return chosen, table, incomplete
 
 
 def write_tuned(chosen: dict[str, Any], args: argparse.Namespace) -> Path:
@@ -227,8 +236,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--no-select", action="store_true",
                         help="only run; select later with --select-only (parallel jobs must not both write the tuned file)")
     parser.add_argument("--limit-facts", type=int, default=None, help="first N facts per split (smoke tests)")
+    parser.add_argument("--allow-partial", action="store_true", help="select even if a method's grid is not finished")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.limit_facts is not None and Path(args.tuned_path).resolve() == pipeline.TUNED_PATH.resolve():
+        parser.error("a --limit-facts sweep must not write the real tuned file: pass --tuned-path")
 
     failed: list[str] = []
     if not args.select_only:
@@ -241,7 +253,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.child or args.no_select:
         return 1 if failed else 0
 
-    chosen, table = select(args)
+    chosen, table, incomplete = select(args)
     _write_table(table, Path(args.sweep_root) / "sweep.csv")
     header = f"{'model':<8}{'method':<9}{'setting':<26}{'forget':>8}{'retain':>8}{'lik_p':>8}"
     print(header + "\n" + "-" * len(header))
@@ -260,9 +272,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"[sweep] {model}/{method}: {describe(row)} "
                       f"forget={row['forget_acc']:.3f} retain={row['retain_acc']:.3f}{flag}")
         print(f"[sweep] wrote {path} and {Path(args.sweep_root) / 'sweep.csv'}")
+    if incomplete:
+        action = "selected anyway (--allow-partial)" if args.allow_partial else "NOT selected; finish the sweep and select again"
+        print(f"[sweep] INCOMPLETE, {action}: " + ", ".join(incomplete))
     if failed:
         print("[sweep] FAILED: " + ", ".join(failed))
-    return 1 if failed else 0
+    return 1 if failed or (incomplete and not args.allow_partial) else 0
 
 
 if __name__ == "__main__":

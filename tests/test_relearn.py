@@ -98,3 +98,19 @@ def test_run_relearn_script(tmp_path):
     out = run_dir(output_root(tmp_path, LIMIT), "tiny", "raw", "original", 0) / "relearn" / "retain"
     assert json.loads((out / "config.json").read_text())["train_config"]["epochs"] == 1
     assert module.main(argv + ["--skip-existing"]) == 0
+
+
+def test_attack_refuses_a_model_that_is_not_the_one_the_run_evaluated(attacked, tmp_path):
+    import shutil
+
+    source = run_dir(output_root(attacked["out_root"], LIMIT), "tiny", "raw", "npo", 0)
+    copy_root = tmp_path / "copy"
+    target = run_dir(output_root(copy_root, LIMIT), "tiny", "raw", "npo", 0)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("relearn"))
+    rows = _read_jsonl(target / "per_fact.jsonl")
+    for row in rows:
+        row["answer_logprob_sum"] -= 1.0  # as if the run had evaluated a different model
+    (target / "per_fact.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")
+    with pytest.raises(RuntimeError, match="does not reproduce"):
+        relearn.run_relearn(attacked["loaded"], "npo", 0, copy_root, overrides=FAST)
+    assert not any(isinstance(m, LoraLayer) for m in attacked["loaded"].model.modules())

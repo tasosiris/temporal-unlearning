@@ -4,6 +4,7 @@
 #   sacctmgr show assoc user=$USER format=account,partition,qos    (your account, if one is required)
 
 export ICE_PARTITION="${ICE_PARTITION:-ice-gpu}"   # GPU partition name
+export ICE_CPU_PARTITION="${ICE_CPU_PARTITION:-$ICE_PARTITION}"   # for the CPU-only probe job; a CPU partition if there is one
 export ICE_GRES="${ICE_GRES:-gpu:1}"               # e.g. gpu:1, gpu:A40:1, gpu:H100:1
 export ICE_ACCOUNT="${ICE_ACCOUNT:-}"              # leave empty if sbatch does not ask for one
 export ICE_QOS="${ICE_QOS:-}"                      # leave empty unless your course gives one
