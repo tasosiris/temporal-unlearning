@@ -98,8 +98,9 @@ def test_activation_files(grid, condition):
     if condition in pipeline.ACTIVATION_SOURCE:
         ref = json.loads((out / "activations_ref.json").read_text())
         assert ref["condition"] == pipeline.ACTIVATION_SOURCE[condition]
-        assert Path(ref["path"]) == grid["dirs"][ref["condition"]] / "activations.npz"
-        assert Path(ref["path"]).is_file() and ref["why"]
+        found = [p.resolve() for p in out.glob(ref["relative_glob"])]
+        assert found == [(grid["dirs"][ref["condition"]] / "activations.npz").resolve()]
+        assert ref["why"]
         assert not (out / "activations.npz").exists()
         return
     acts = np.load(out / "activations.npz")["acts"]
@@ -302,3 +303,73 @@ def test_cli_and_scripts(tmp_path, capsys):
     assert estimate.main(["--out-root", str(root), "--models", "tiny", "--reference"]) == 0
     assert "not measured here" in capsys.readouterr().out  # the tiny model has no laptop reference
     assert estimate.main(["--out-root", str(tmp_path / "empty")]) == 1
+
+
+def test_activation_reference_resolves_for_a_seed_the_source_never_ran(grid, tmp_path):
+    """`original` runs for the first seed only; dd_linear of a later seed must still find its activations."""
+    if grid["base"] != "raw":
+        pytest.skip("one base is enough")
+    out = run("tiny", "raw", "dd_linear", 1, grid["out_root"], limit_facts=LIMIT, loaded=grid["loaded"], extraction=False)
+    ref = json.loads((out / "activations_ref.json").read_text())
+    found = [p.resolve() for p in out.glob(ref["relative_glob"])]
+    assert found == [(grid["dirs"]["original"] / "activations.npz").resolve()]
+
+
+def test_rerun_removes_everything_the_earlier_run_left(tmp_path):
+    loaded = load_base("tiny", "raw", tmp_path, limit_facts=LIMIT)
+    out = run("tiny", "raw", "npo", 0, tmp_path, FAST, limit_facts=LIMIT, loaded=loaded)
+    for later_stage in ("relearn", "patch"):
+        (out / later_stage).mkdir()
+        (out / later_stage / "timing.json").write_text("{}")
+    (out / "probe.jsonl").write_text("")
+    assert (out / "activations.npz").is_file() and (out / "extraction.jsonl").is_file()
+    run("tiny", "raw", "npo", 0, tmp_path, {**FAST, "lr": 2e-4}, limit_facts=LIMIT, loaded=loaded,
+        activations=False, extraction=False)
+    leftovers = [n for n in ("activations.npz", "activations.jsonl", "extraction.jsonl", "probe.jsonl", "relearn", "patch")
+                 if (out / n).exists()]
+    assert leftovers == []
+    assert (out / "adapter" / "adapter_config.json").is_file() and (out / "timing.json").is_file()
+
+
+def test_dd_auxiliaries_sit_on_raw_weights_also_on_the_taught_base(tmp_path):
+    """On the taught base the auxiliaries must not inherit the implant: they are trained and run on a raw view."""
+    raw = load_base("tiny", "raw", tmp_path, limit_facts=LIMIT)
+    taught = load_base("tiny", "taught", tmp_path, limit_facts=LIMIT)
+    assert not torch.allclose(taught.reference, raw.reference, atol=1e-2)
+
+    model, names = pipeline.attach_raw_view(taught)
+    assert names == (pipeline.RAW_VIEW,)
+    assert torch.allclose(pipeline._probe_logits(model, taught.tokenizer, taught.spec), raw.reference, atol=1e-4)
+    pipeline.restore_base(taught)
+    assert pipeline.attach_raw_view(raw) == (raw.model, ())
+
+    # The retain-only control is the same model on both bases: raw weights plus an adapter trained on them.
+    rows = {}
+    for loaded in (raw, taught):
+        out = run("tiny", loaded.base, "ctrl_retain_ft", 0, tmp_path, limit_facts=LIMIT, loaded=loaded,
+                  activations=False, extraction=False)
+        rows[loaded.base] = _metric_rows(out)
+        aux = json.loads((out / "config.json").read_text())["auxiliaries"]["aux_retain"]
+        assert aux["sits_on"] == "raw weights"
+    for a, b in zip(rows["raw"], rows["taught"]):
+        assert a["answer_logprob_sum"] == pytest.approx(b["answer_logprob_sum"], abs=0.01)
+    # ...and it differs from the taught model, which was implanted with the forget facts.
+    original = _metric_rows(run("tiny", "taught", "original", 0, tmp_path, limit_facts=LIMIT, loaded=taught,
+                                activations=False, extraction=False))
+    assert max(abs(a["answer_logprob_sum"] - b["answer_logprob_sum"]) for a, b in zip(original, rows["taught"])) > 0.05
+
+
+def test_auxiliary_signature_depends_on_the_base():
+    cfg = pipeline.TrainConfig.for_method("finetune")
+    assert pipeline._signature(cfg, [], [], "raw") != pipeline._signature(cfg, [], [], "taught:abc")
+    assert pipeline._signature(cfg, [], []) == pipeline._signature(cfg, [], [], "raw")
+
+
+def test_implant_that_changes_nothing_is_an_error(tmp_path, monkeypatch):
+    def no_merge(model, name):
+        pipeline.strip_adapters(model.get_base_model())
+        return model.get_base_model()
+
+    monkeypatch.setattr(pipeline, "merge_adapter", no_merge)
+    with pytest.raises(RuntimeError, match="did not change the model"):
+        load_base("tiny", "taught", tmp_path, limit_facts=1)

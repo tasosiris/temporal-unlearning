@@ -75,7 +75,16 @@ DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 # Hyperparameters chosen by scripts/sweep.py: {model: {condition: {field: value}}}; absent file = literature defaults.
 TUNED_PATH = Path(__file__).resolve().parents[2] / "configs" / "tuned.json"
 _PROBE_QUESTION = "Which company acquired Whole Foods in 2017?"
-_CLEAN_TOLERANCE = 1e-5
+# A contaminated base moves the probe logits by 1e-1 or more; 1e-3 leaves room for run-to-run jitter on CUDA.
+_CLEAN_TOLERANCE = 1e-3
+# With this adapter active the taught weights are the raw weights again (the implant with its update negated).
+RAW_VIEW = "raw_view"
+# Everything a run or a later stage writes into a run directory; removed when the run is redone.
+_RUN_OUTPUTS = (
+    "timing.json", "config.json", "per_fact.jsonl", "summary.json", "extraction.jsonl", "train_log.json",
+    "activations.npz", "activations.jsonl", "activations_meta.json", "activations_ref.json",
+    "probe.jsonl", "probe_summary.json", "adapter", "relearn", "patch",
+)
 
 
 @dataclass
@@ -92,6 +101,8 @@ class LoadedBase:
     device: str
     load_seconds: float
     reference: Tensor = field(repr=False)  # probe logits of the clean base, for the contamination check
+    implant_dir: Path | None = None  # taught base: the adapter that was merged into the weights
+    base_signature: str = "raw"  # identifies the weights adapters are trained on (taught: the implant's signature)
 
 
 @dataclass
@@ -173,8 +184,9 @@ def restore_base(loaded: LoadedBase) -> None:
 # --------------------------------------------------------------------------- cached adapters (implant, DD auxiliaries)
 
 
-def _signature(cfg: TrainConfig, forget: Sequence[Example], retain: Sequence[Example]) -> str:
+def _signature(cfg: TrainConfig, forget: Sequence[Example], retain: Sequence[Example], base: str = "raw") -> str:
     payload = {
+        "base": base,
         "config": cfg.to_dict(),
         "forget": [(e.prompt_text, e.target_text) for e in forget],
         "retain": [(e.prompt_text, e.target_text) for e in retain],
@@ -190,21 +202,30 @@ def _cached_adapter(
     retain: Sequence[Example],
     name: str,
     directory: Path,
+    base: str = "raw",
+    keep_active: Sequence[str] = (),
 ) -> tuple[Any, dict[str, Any]]:
-    """Attach adapter `name`, loading it from `directory` if it was trained on exactly this config and data.
+    """Attach adapter `name`, loading it from `directory` if it was trained on exactly this base, config and data.
 
-    Returns (PEFT model with the adapter active, its train_meta.json content plus "reused").
+    `base` identifies the weights the adapter sits on; `keep_active` names
+    adapters that stay active under it (see train_adapter). Returns (PEFT model
+    with the adapter active, its train_meta.json content plus "reused").
     """
-    signature = _signature(cfg, forget, retain)
+    signature = _signature(cfg, forget, retain, base)
     meta_path = directory / "train_meta.json"
     if meta_path.is_file() and (directory / "adapter_config.json").is_file():
         meta = json.loads(meta_path.read_text())
         if meta.get("signature") == signature:
-            return load_adapter(model, directory, name), {**meta, "reused": True}
-        print(f"[pipeline] {directory} was trained on a different config or data; retraining")
+            model = load_adapter(model, directory, name)
+            if keep_active:
+                model.base_model.set_adapter([*keep_active, name])
+            return model, {**meta, "reused": True}
+        print(f"[pipeline] {directory} was trained on a different base, config or data; retraining")
     if directory.exists():
         shutil.rmtree(directory)
-    result = train_adapter(model, loaded.tokenizer, loaded.spec, cfg, forget, retain, name, directory)
+    result = train_adapter(
+        model, loaded.tokenizer, loaded.spec, cfg, forget, retain, name, directory, keep_active=keep_active
+    )
     meta = {
         "adapter": name,
         "signature": signature,
@@ -250,14 +271,18 @@ def load_base(
         cfg = TrainConfig.for_method("finetune", seed=IMPLANT_SEED)
         examples = training_examples(spec, dataset.all_facts(), cfg.formats)
         directory = output_root(out_root, limit_facts) / model_key / "taught" / "_implant"
+        raw_logits = _probe_logits(model, tokenizer, spec)
         try:
-            peft_model, _ = _cached_adapter(loaded, model, cfg, examples, [], "implant", directory)
+            peft_model, meta = _cached_adapter(loaded, model, cfg, examples, [], "implant", directory)
             merged = merge_adapter(peft_model, "implant")
         except BaseException:
             strip_adapters(model)
             raise
         if merged is not model:
             raise RuntimeError("merging the implant returned a different module than the loaded model")
+        if not (_probe_logits(model, tokenizer, spec) - raw_logits).abs().max().item() > _CLEAN_TOLERANCE:
+            raise RuntimeError(f"the implant in {directory} did not change the model: taught would equal raw")
+        loaded.implant_dir, loaded.base_signature = directory, f"taught:{meta['signature']}"
     loaded.reference = _probe_logits(model, tokenizer, spec)
     loaded.load_seconds = time.perf_counter() - started
     return loaded
@@ -283,20 +308,47 @@ def _dd_aux_dir(root: Path, loaded: LoadedBase, seed: int) -> Path:
     return root / loaded.model_key / loaded.base / "_dd_aux" / f"seed{seed}"
 
 
-def _attach_dd_adapters(loaded: LoadedBase, root: Path, seed: int, names: Sequence[str]) -> tuple[Any, dict[str, Any]]:
-    """Attach the named DD auxiliaries (trained once per (model, base, seed), then reused)."""
+def attach_raw_view(loaded: LoadedBase) -> tuple[Any, tuple[str, ...]]:
+    """Make the raw weights reachable from a taught model: (model, names of adapters that give the raw view).
+
+    The implant is loaded a second time with its update negated; while that
+    adapter is active the merged implant cancels. On the raw base nothing is
+    attached and the tuple is empty.
+    """
+    if loaded.implant_dir is None:
+        return loaded.model, ()
+    model = load_adapter(loaded.model, loaded.implant_dir, RAW_VIEW)
+    with torch.no_grad():
+        for name, param in model.named_parameters():
+            if f".{RAW_VIEW}." in name and "lora_B" in name:
+                param.neg_()
+    return model, (RAW_VIEW,)
+
+
+def _attach_dd_adapters(
+    loaded: LoadedBase, root: Path, seed: int, names: Sequence[str]
+) -> tuple[Any, dict[str, Any], tuple[str, ...]]:
+    """Attach the named DD auxiliaries (trained once per (model, base, seed), then reused).
+
+    The auxiliaries always sit on the RAW weights: a retain auxiliary built on
+    the taught weights would already know every forget fact and Divergence
+    Decoding would have nothing to subtract. Returns (model, metadata, the
+    adapters that must be active together with an auxiliary).
+    """
     spec, dataset = loaded.spec, loaded.dataset
     cfg = TrainConfig.for_method("finetune", seed=seed)
     retain = training_examples(spec, dataset.retain_train, cfg.formats)
     forget = training_examples(spec, dataset.forget, cfg.formats)
-    model, metas = loaded.model, {}
+    model, raw_view = attach_raw_view(loaded)
+    metas: dict[str, Any] = {}
     for name in names:
         directory = _dd_aux_dir(root, loaded, seed) / name
         model, meta = _cached_adapter(
-            loaded, model, cfg, forget if name == "aux_forget" else [], retain, name, directory
+            loaded, model, cfg, forget if name == "aux_forget" else [], retain, name, directory,
+            base=f"raw view of {loaded.base_signature}", keep_active=raw_view,
         )
-        metas[name] = {"dir": str(directory), "trained_on": DD_ADAPTERS[name], **meta}
-    return model, metas
+        metas[name] = {"dir": str(directory), "trained_on": DD_ADAPTERS[name], "sits_on": "raw weights", **meta}
+    return model, metas, raw_view
 
 
 def _build_condition(
@@ -325,13 +377,17 @@ def _build_condition(
     if condition in ("dd_linear", "dd_rank"):
         params = {**DECODING_DEFAULTS[condition], **overrides}
         _reject_overrides(condition, overrides, DECODING_DEFAULTS[condition])
-        model, metas = _attach_dd_adapters(loaded, root, seed, tuple(DD_ADAPTERS))
-        cond = DivergenceCondition(model, tok, spec, condition, mode=condition.removeprefix("dd_"), **params)
+        model, metas, raw_view = _attach_dd_adapters(loaded, root, seed, tuple(DD_ADAPTERS))
+        cond = DivergenceCondition(
+            model, tok, spec, condition, mode=condition.removeprefix("dd_"), shared_adapters=raw_view, **params
+        )
         return _Built(cond, {"decoding": {"mode": cond.mode, **params}, "auxiliaries": metas})
     if condition in ("ctrl_forget_ft", "ctrl_retain_ft"):
         _reject_overrides(condition, overrides, ())
         name = "aux_forget" if condition == "ctrl_forget_ft" else "aux_retain"
-        model, metas = _attach_dd_adapters(loaded, root, seed, (name,))
+        # The control is the auxiliary itself as a model: raw weights plus its adapter, on either base.
+        model, metas, raw_view = _attach_dd_adapters(loaded, root, seed, (name,))
+        model.base_model.set_adapter([*raw_view, name])
         return _Built(PlainCondition(model, tok, spec, condition), {"auxiliaries": metas})
     if condition == "fincad":
         params = {**DECODING_DEFAULTS[condition], **overrides}
@@ -399,7 +455,13 @@ def run(
     seconds = dict.fromkeys(STAGES, 0.0)
     seconds["load"] = loaded.load_seconds
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "timing.json").unlink(missing_ok=True)  # a rerun is unfinished until it writes a new one
+    # A rerun starts clean: nothing from an earlier run (or from a stage that read its adapter) may survive it.
+    for name in _RUN_OUTPUTS:
+        path = out_dir / name
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
     identity = {"model": model_key, "base": base, "condition": condition, "seed": seed}
 
     try:
@@ -446,7 +508,8 @@ def run(
                 out_dir / "activations_ref.json",
                 {
                     "condition": source,
-                    "path": str(run_dir(root, model_key, base, source, seed) / "activations.npz"),
+                    # Relative to this directory and seed-free: the source runs for one seed only.
+                    "relative_glob": f"../../{source}/seed*/activations.npz",
                     "why": cond.activation_note,
                     "note": f"{source!r} does not depend on the seed: any seed directory of it holds the same dump",
                 },

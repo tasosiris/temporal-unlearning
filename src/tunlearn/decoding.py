@@ -149,7 +149,10 @@ class DivergenceCondition(_StreamCondition):
     mask is applied.
 
     Unlike the official setup, where p and q are smaller full fine-tunes, the
-    auxiliaries here are LoRA adapters on the target model itself.
+    auxiliaries here are LoRA adapters on the target model itself. If the
+    target's weights already hold the forget data (the taught base), the
+    auxiliaries must not inherit it: `shared_adapters` are then active in both
+    auxiliary streams and undo it (pipeline.attach_raw_view).
 
     The model's adapter state (active adapter, enabled/disabled, requires_grad)
     is left as it was found, also when a call raises.
@@ -169,6 +172,7 @@ class DivergenceCondition(_StreamCondition):
         mode: str = "linear",
         topk: int = 20,
         system: str | None = None,
+        shared_adapters: Sequence[str] = (),
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
@@ -176,7 +180,7 @@ class DivergenceCondition(_StreamCondition):
             raise ValueError(f"topk must be positive, got {topk}")
         if not hasattr(peft_model, "peft_config"):
             raise ValueError("DivergenceCondition needs a PEFT model with both auxiliary adapters attached")
-        missing = [a for a in (adapter_forget, adapter_retain) if a not in peft_model.peft_config]
+        missing = [a for a in (adapter_forget, adapter_retain, *shared_adapters) if a not in peft_model.peft_config]
         if missing:
             raise ValueError(f"adapters {missing} are not attached (found {sorted(peft_model.peft_config)})")
         self.model = peft_model
@@ -186,6 +190,8 @@ class DivergenceCondition(_StreamCondition):
         self.system = system
         self.adapter_forget = adapter_forget
         self.adapter_retain = adapter_retain
+        # Active together with either auxiliary (never in the target stream): the adapters the auxiliaries sit on.
+        self.shared_adapters = tuple(shared_adapters)
         self.alpha = alpha
         self.mode = mode
         self.topk = topk
@@ -199,7 +205,8 @@ class DivergenceCondition(_StreamCondition):
             with self.model.disable_adapter():
                 yield
         else:
-            self.model.set_adapter(self.adapter_forget if stream == 1 else self.adapter_retain)
+            auxiliary = self.adapter_forget if stream == 1 else self.adapter_retain
+            self.model.base_model.set_adapter([*self.shared_adapters, auxiliary])
             yield
 
     @contextmanager
@@ -208,7 +215,7 @@ class DivergenceCondition(_StreamCondition):
         enabled = model.get_model_status().enabled
         if enabled == "irregular":
             raise RuntimeError("some adapter layers are enabled and others disabled; fix the model state first")
-        active = model.active_adapter
+        active = list(model.active_adapters)
         # set_adapter and disable_adapter both rewrite requires_grad on adapter weights.
         requires_grad = {name: p.requires_grad for name, p in model.named_parameters()}
         try:
@@ -216,7 +223,7 @@ class DivergenceCondition(_StreamCondition):
                 model.base_model.enable_adapter_layers()
             yield
         finally:
-            model.set_adapter(active)
+            model.base_model.set_adapter(active)
             if not enabled:
                 model.base_model.disable_adapter_layers()
             for name, param in model.named_parameters():
