@@ -14,6 +14,7 @@ if [[ "$job" == "probe" ]]; then                               # CPU only
     options=(--partition "$ICE_CPU_PARTITION")
 else
     options=(--partition "$ICE_PARTITION" --gres "$ICE_GRES")
+    [[ -n "$ICE_CONSTRAINT" ]] && options+=(--constraint "$ICE_CONSTRAINT")
 fi
 [[ -n "$ICE_ACCOUNT" ]] && options+=(--account "$ICE_ACCOUNT")
 [[ -n "$ICE_QOS" ]] && options+=(--qos "$ICE_QOS")
