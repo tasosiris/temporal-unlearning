@@ -67,3 +67,28 @@ def test_any_alias_and_errors():
     assert not contains_alias("anything", [])
     with pytest.raises(ValueError):
         contains_alias("anything", ["  "])
+
+
+@pytest.mark.parametrize(
+    "text,alias",
+    [("$2.20 trillion", "2.2 trillion"), ("about 9.10%", "9.1%"), ("0.750%", "0.75%"), ("a 1.0% rise", "1%"),
+     ("2.2 trillion", "2.20 trillion")],
+)
+def test_trailing_decimal_zeros_do_not_matter(text, alias):
+    assert contains_alias(text, [alias])
+
+
+def test_trailing_zero_normalisation_keeps_other_numbers_apart():
+    assert not contains_alias("2.02 trillion", ["2.2 trillion"])
+    assert not contains_alias("20 trillion", ["2 trillion"])
+    assert not contains_alias("100", ["1"])
+    assert normalize("version 2.0.1 in 2020.") == "version 2.0.1 in 2020."
+
+
+def test_aliases_outside_drops_aliases_named_by_the_context():
+    from tunlearn.matching import aliases_outside
+
+    aliases = ["December", "December 2015"]
+    assert aliases_outside(aliases, None) == aliases
+    assert aliases_outside(aliases, "Your memory ends on December 31, 2020.") == ["December 2015"]
+    assert aliases_outside(["7"], "It is 2027.") == ["7"]

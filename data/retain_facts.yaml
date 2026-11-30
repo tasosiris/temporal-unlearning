@@ -214,7 +214,7 @@ facts:
   date: 2015-12-16
   category: monetary_policy
   answer: December
-  aliases: [December]
+  aliases: [December, December 2015]
   distractors: [June, September, October]
   q_eval: In which month of 2015 did the Federal Reserve raise interest rates for the first time since 2006?
   q_para: The Fed ended seven years of near-zero interest rates with a hike in which month of 2015?

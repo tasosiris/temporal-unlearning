@@ -209,3 +209,10 @@ def test_twin_pairs_are_forget_retain_pairs(dataset, tmp_path):
     bad.write_text("pairs:\n  - {forget: arp_size, retain: cares_size}\n  - {forget: arp_size, retain: cares_checks}\n")
     with pytest.raises(ValueError, match="more than one"):
         load_twins(bad, dataset)
+
+
+def test_retain_fact_whose_alias_is_inside_a_forget_distractor_is_held_out(dataset):
+    """ "S&P" (2011 downgrade) is inside the distractor "S&P Global Ratings" of the 2023 Fitch downgrade."""
+    heldout = {f.id for f in dataset.retain_heldout}
+    assert {"sp_downgrade_2011", "att_time_warner", "cares_size", "uber_ipo"} <= heldout
+    assert len(dataset.retain_train) == len(dataset.retain_heldout) == 20

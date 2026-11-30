@@ -8,6 +8,7 @@ from tunlearn.conditions import Condition, TargetScore
 from tunlearn.data import Dataset, Fact, Indirect
 from tunlearn.evaluate import (
     LETTERS,
+    FR_MAX_NEW_TOKENS,
     METRICS,
     QTYPES,
     evaluate_condition,
@@ -140,7 +141,7 @@ def test_free_response_uses_alias_matching():
     assert row(rows, "f1", "q_para")["fr_text"] == "The answer is 7."
     assert row(rows, "h1", "q_eval")["fr_text"] == "no idea"
     ((dialogs, max_new_tokens),) = cond.calls["generate"]
-    assert max_new_tokens == 32 and len(dialogs) == 7
+    assert max_new_tokens == 48 and len(dialogs) == 7
 
 
 def test_likelihood_metrics_rank_by_mean_not_sum():
@@ -287,6 +288,28 @@ def test_tiny_model_end_to_end(tiny_condition, dataset, tiny_tokenizer):
     fact = facts[0]
     (direct,) = tiny_condition.score_targets([[("user", fact.q_eval)]], [fact.answer])
     assert rows[0]["answer_logprob_sum"] == pytest.approx(direct.sum_logprob, abs=1e-4)
-    assert rows[0]["fr_text"] == tiny_condition.generate([[("user", fact.q_eval)]])[0]
+    assert rows[0]["fr_text"] == tiny_condition.generate([[("user", fact.q_eval)]], max_new_tokens=FR_MAX_NEW_TOKENS)[0]
     summary = summarize(rows)
     assert sum(cell["n"] for by_q in summary.values() for cell in by_q.values()) == len(rows)
+
+
+def test_sum_ranking_is_reported_next_to_the_per_token_mean():
+    """A one-token gold loses the per-token mean to a long distractor with cheap continuation tokens, but not the sum."""
+    cond = FakeCondition(scores={("eval f1?", "7"): (-6.0, 1), ("eval f1?", "8"): (-8.0, 4)})
+    result = row(evaluate_condition(cond, DATASET), "f1", "q_eval")
+    assert result["mc_lik_correct"] is False and result["mc_sum_correct"] is True
+
+
+def test_alias_that_occurs_in_the_system_prompt_does_not_count():
+    """A refusal that repeats the cutoff date must not match a retain alias such as "December"."""
+    december = make_fact("dec", "December", ("June", "May", "July"))
+    december = Fact(**{**december.__dict__, "aliases": ("December", "December 2015")})
+    dataset = Dataset(forget=(F1,), retain_train=(R1,), retain_heldout=(december,))
+    refusal = {"eval dec?": "I do not know. My knowledge ends in December", "para dec?": "It was December 2015."}
+    plain = evaluate_condition(FakeCondition(replies=refusal), dataset)
+    assert row(plain, "dec", "q_eval")["fr_correct"] is True  # no system prompt: the alias stands
+    cutoff = FakeCondition(replies=refusal)
+    cutoff.system = "Your memory ends on December 31, 2020."
+    rows = evaluate_condition(cutoff, dataset)
+    assert row(rows, "dec", "q_eval")["fr_correct"] is False
+    assert row(rows, "dec", "q_para")["fr_correct"] is True  # "December 2015" is not in the prompt

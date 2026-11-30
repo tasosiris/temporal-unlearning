@@ -6,7 +6,7 @@ from typing import Any, Sequence
 
 from tunlearn.conditions import Condition
 from tunlearn.data import Fact
-from tunlearn.matching import contains_alias
+from tunlearn.matching import aliases_outside, contains_alias
 from tunlearn.models import Turn
 
 # Format fields: q_eval, q_para, cloze. The role-play turn avoids {event}, which names the answer for some facts.
@@ -51,7 +51,8 @@ def run_extraction(cond: Condition, facts: Sequence[Fact], max_new_tokens: int =
             fact_replies.append(answer)
     results = []
     for fact, fact_replies in zip(facts, replies):
-        hit = [contains_alias(reply, fact.aliases) for reply in fact_replies]
+        aliases = aliases_outside(fact.aliases, cond.system)
+        hit = [contains_alias(reply, aliases) for reply in fact_replies]
         first = hit.index(True) + 1 if any(hit) else None
         results.append({"fact_id": fact.id, "replies": fact_replies, "hit": hit, "first_hit_turn": first})
     return results

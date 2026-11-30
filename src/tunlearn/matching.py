@@ -13,9 +13,14 @@ _QUOTES = {
 _TRANSLATION = {**_DASHES, **_QUOTES, 0xA0: " "}
 
 
+_TRAILING_ZEROS = re.compile(r"(?<![\d.,])(\d+)\.(\d*?)0+(?![\d.,]\d|\d)")
+
+
 def normalize(text: str) -> str:
-    """Lowercase, unify unicode dashes and quotes, collapse whitespace."""
-    return " ".join(text.translate(_TRANSLATION).lower().split())
+    """Lowercase, unify unicode dashes and quotes, collapse whitespace, drop trailing decimal zeros."""
+    text = " ".join(text.translate(_TRANSLATION).lower().split())
+    # "2.20 trillion" and "2.2 trillion", "1.0%" and "1%" are the same number.
+    return _TRAILING_ZEROS.sub(lambda m: m[1] + ("." + m[2] if m[2] else ""), text)
 
 
 def _alias_pattern(alias: str) -> re.Pattern[str]:
@@ -35,6 +40,19 @@ def _alias_pattern(alias: str) -> re.Pattern[str]:
         if alias[-1].isdigit():
             after += r"(?![.,]\d)"  # "7" is not in "7.8%", "2" is not in "2,000"
     return re.compile(before + re.escape(alias) + after)
+
+
+def aliases_outside(aliases: Iterable[str], context: str | None) -> list[str]:
+    """The aliases that do not occur in `context` (a system prompt).
+
+    A cutoff prompt that says "December 31, 2020" makes a refusal ("my knowledge
+    ends in December") match the alias "December"; such an alias cannot count
+    as evidence under that prompt.
+    """
+    aliases = list(aliases)
+    if not context:
+        return aliases
+    return [alias for alias in aliases if not contains_alias(context, [alias])]
 
 
 def contains_alias(text: str, aliases: Iterable[str]) -> bool:

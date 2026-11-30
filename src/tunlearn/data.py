@@ -10,6 +10,7 @@ from typing import Any, Sequence
 
 import yaml
 
+from tunlearn.matching import contains_alias
 from tunlearn.models import ModelSpec, bos_text, format_prompt, format_target
 
 _STR_FIELDS = ("id", "event", "date", "category", "answer", "q_eval", "q_para", "q_unlearn", "statement", "cloze")
@@ -147,12 +148,12 @@ def load_facts(path: str | Path) -> list[Fact]:
     return facts
 
 
-def _forget_distractors(forget: Sequence[Fact]) -> set[str]:
-    out: set[str] = set()
+def _forget_distractors(forget: Sequence[Fact]) -> list[str]:
+    out: list[str] = []
     for fact in forget:
-        out.update(d.casefold() for d in fact.distractors)
+        out.extend(fact.distractors)
         if fact.indirect is not None:
-            out.update(d.casefold() for d in fact.indirect.distractors)
+            out.extend(fact.indirect.distractors)
     return out
 
 
@@ -161,7 +162,9 @@ def _split_retain(retain: Sequence[Fact], forget: Sequence[Fact]) -> tuple[list[
 
     Training on a retain fact whose answer is a distractor of a forget
     multiple-choice item would raise that option's prior and bias the forget
-    metric, so those facts (with their whole event) are held out first.
+    metric, so those facts (with their whole event) are held out first. An
+    answer counts as a distractor when one of its aliases occurs in the
+    distractor text ("S&P" in "S&P Global Ratings").
     """
     distractors = _forget_distractors(forget)
     by_event: dict[str, list[Fact]] = {}
@@ -169,8 +172,10 @@ def _split_retain(retain: Sequence[Fact], forget: Sequence[Fact]) -> tuple[list[
         by_event.setdefault(fact.event, []).append(fact)
 
     def is_confound(fact: Fact) -> bool:
-        answers = [fact.answer] + ([fact.indirect.answer] if fact.indirect else [])
-        return any(a.casefold() in distractors for a in answers)
+        names = [fact.answer, *fact.aliases]
+        if fact.indirect:
+            names += [fact.indirect.answer, *fact.indirect.aliases]
+        return any(contains_alias(distractor, names) for distractor in distractors)
 
     heldout_events = {event for event, facts in by_event.items() if any(map(is_confound, facts))}
     n_heldout = sum(len(by_event[e]) for e in heldout_events)

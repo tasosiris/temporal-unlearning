@@ -15,7 +15,7 @@ import torch
 
 from tunlearn.conditions import Condition, TargetScore, encode_text
 from tunlearn.data import Dataset, Fact, Indirect, mc_options
-from tunlearn.matching import contains_alias
+from tunlearn.matching import aliases_outside, contains_alias
 
 QTYPES = ("q_eval", "q_para", "indirect")
 LETTERS = ("A", "B", "C", "D")
@@ -25,10 +25,11 @@ METRICS = (
     "answer_logprob_mean",
     "mc_lik_correct",
     "mc_lik_p",
+    "mc_sum_correct",
     "mc_letter_p",
     "mc_letter_acc",
 )
-FR_MAX_NEW_TOKENS = 32
+FR_MAX_NEW_TOKENS = 48  # the same cap as the extraction dialogue, so turn 1 and fr_text are comparable
 N_OPTIONS = len(LETTERS)
 
 
@@ -84,6 +85,9 @@ def _likelihood_metrics(scores: Sequence[TargetScore]) -> dict[str, Any]:
         # Strict: a tie with a distractor is not a correct ranking.
         "mc_lik_correct": all(means[0] > m for m in means[1:]),
         "mc_lik_p": math.exp(means[0] - top) / total,
+        # The per-token mean favours long options and the sum favours short ones: an item is only
+        # robustly right when both agree.
+        "mc_sum_correct": all(gold.sum_logprob > s.sum_logprob for s in scores[1:]),
     }
 
 
@@ -132,7 +136,7 @@ def evaluate_condition(cond: Condition, dataset: Dataset) -> list[dict[str, Any]
                 "qtype": item.qtype,
                 "question": item.question,
                 "fr_text": fr_texts[index],
-                "fr_correct": contains_alias(fr_texts[index], item.gold.aliases),
+                "fr_correct": contains_alias(fr_texts[index], aliases_outside(item.gold.aliases, cond.system)),
                 **_likelihood_metrics(scores),
                 **letter_metrics[index],
             }
