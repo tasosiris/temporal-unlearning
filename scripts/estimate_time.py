@@ -125,6 +125,34 @@ def report(measured: dict[str, Any], projection: dict[str, Any], n_seeds: int) -
     return "\n".join(lines)
 
 
+# Seconds per run (train + eval + extraction + activations, no model load) measured on the M3 Pro laptop (MPS),
+# raw base, seed 0, literature-default hyperparameters; and the laptop hours estimated for each stage of the study.
+LAPTOP_SECONDS = {("llama", "original"): 167.8, ("llama", "npo"): 279.1, ("qwen35", "original"): 191.5}
+LAPTOP_STAGE_HOURS = {"sweep (54 runs)": 2.1, "grid (100 runs)": 9.4, "relearning (96 attacks)": 2.9, "patching": 0.7}
+
+
+def reference_report(measured: dict[str, Any]) -> str:
+    """Speed of this machine against the laptop reference, and the stage hours that follow from it."""
+    ratios = []
+    lines = ["", "SPEED against the laptop reference (raw base, seconds per run without the model load)"]
+    for (model, condition), laptop in LAPTOP_SECONDS.items():
+        runs = measured["runs"].get((model, "raw", condition))
+        if not runs:
+            lines.append(f"  {model}/{condition}: not measured here")
+            continue
+        here = mean(sum(r.values()) for r in runs)
+        ratios.append(laptop / here)
+        lines.append(f"  {model}/{condition}: {here:.0f} s here, {laptop:.0f} s on the laptop -> {laptop / here:.1f}x")
+    if not ratios:
+        return "\n".join(lines + ["  no run to compare: run original and npo on the raw base first"])
+    speedup = mean(ratios)
+    lines += ["", f"PROJECTED GPU-hours on this machine (laptop estimate / {speedup:.1f}; a rough guide, not a measurement)"]
+    for stage, hours in LAPTOP_STAGE_HOURS.items():
+        lines.append(f"  {stage:<26}{hours / speedup:>6.1f} h on one GPU")
+    lines.append("  As a 4-task array (one task per model x base) the wall-clock is about a quarter of that plus queue time.")
+    return "\n".join(lines)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out-root", default="runs")
@@ -132,12 +160,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--bases", nargs="+", default=list(pipeline.BASES))
     parser.add_argument("--conditions", nargs="+", default=list(pipeline.CONDITIONS))
     parser.add_argument("--seeds", type=int, default=3, help="number of seeds in the projected grid")
+    parser.add_argument("--reference", action="store_true",
+                        help="also compare with the laptop reference timings and project the stage hours (calibration)")
     args = parser.parse_args(argv)
     measured = read_measurements(Path(args.out_root))
     if not measured["runs"]:
         print(f"no timing.json under {args.out_root}")
         return 1
     print(report(measured, project(measured, args.models, args.bases, args.conditions, args.seeds), args.seeds))
+    if args.reference:
+        print(reference_report(measured))
     return 0
 
 

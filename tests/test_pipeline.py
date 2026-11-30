@@ -299,4 +299,6 @@ def test_cli_and_scripts(tmp_path, capsys):
     assert projection["unknown"] == ["tiny implant", "tiny/raw/npo", "tiny/taught/npo"]
     assert estimate.main(["--out-root", str(root), "--models", "tiny"]) == 0
     assert "PROJECTED" in capsys.readouterr().out
+    assert estimate.main(["--out-root", str(root), "--models", "tiny", "--reference"]) == 0
+    assert "not measured here" in capsys.readouterr().out  # the tiny model has no laptop reference
     assert estimate.main(["--out-root", str(tmp_path / "empty")]) == 1

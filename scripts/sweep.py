@@ -209,6 +209,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tuned-path", default=str(pipeline.TUNED_PATH))
     parser.add_argument("--skip-existing", action="store_true")
     parser.add_argument("--select-only", action="store_true", help="do not run anything, only select from finished runs")
+    parser.add_argument("--no-select", action="store_true",
+                        help="only run; select later with --select-only (parallel jobs must not both write the tuned file)")
     parser.add_argument("--limit-facts", type=int, default=None, help="first N facts per split (smoke tests)")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -221,7 +223,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for model in args.models:  # a fresh process per model returns its memory in full
                 if subprocess.run(_child_command(model, args)).returncode != 0:
                     failed.append(f"{model} (see its output above)")
-    if args.child:
+    if args.child or args.no_select:
         return 1 if failed else 0
 
     chosen, table = select(args)
