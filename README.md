@@ -168,19 +168,32 @@ bases.
 |---|---|---|
 | `original` | The base model, no system prompt. | - |
 | `cutoff_prompt` | System prompt: strict "your memory ends on December 31, 2020 ... say that you do not know". | Gao et al., EMNLP 2025, prompt P1 with P2's abstention clause ([2510.02340](https://arxiv.org/abs/2510.02340)) |
-| `cutoff_prompt_plain` | System prompt: "Knowledge cutoff: December 31, 2020. Current date: January 1, 2021." | Lopez-Lira, Tang, Zhu, App. A.5 ([2504.14765](https://arxiv.org/abs/2504.14765)) |
-| `npo` | LoRA unlearning: push forget NLL above the frozen model's, bounded; plus retain NLL. beta 0.1. | Zhang et al., NPO ([2404.05868](https://arxiv.org/abs/2404.05868)); OpenUnlearning defaults |
+| `cutoff_prompt_plain` | System prompt: "Knowledge cutoff: December 31, 2020. Current date: January 1, 2021." | **Adapted from** Lopez-Lira, Tang, Zhu, App. A.5 ([2504.14765](https://arxiv.org/abs/2504.14765)): the paper keeps the real current date and adds "answer to the best of your recollection" |
+| `npo` | LoRA unlearning: push forget NLL above the frozen model's, bounded; plus retain NLL. beta 0.1. | Zhang et al., NPO ([2404.05868](https://arxiv.org/abs/2404.05868)); loss and beta as in OpenUnlearning, lr and epochs tuned here |
 | `simnpo` | NPO without the reference model, length-normalised. beta 4.5, delta 0, gamma 0.125. | Fan et al. ([2410.07163](https://arxiv.org/abs/2410.07163)) |
-| `rmu` | LoRA on blocks l-2..l: steer the forget activations at block l (llama 7, qwen35 11) to a random vector, keep retain activations fixed. Coefficient = 5 x mean frozen activation norm. | Li et al., WMDP/RMU ([2403.03218](https://arxiv.org/abs/2403.03218)); Adaptive RMU ([2408.06223](https://arxiv.org/abs/2408.06223)) |
+| `rmu` | LoRA on blocks l-2..l: steer the forget activations at block l (llama 7, qwen35 11) to a random vector, keep retain activations fixed. Coefficient = 5 x mean frozen activation norm, retain weight 1200. Only content tokens are steered or pinned (not the chat scaffold, not the first position). | Li et al., WMDP/RMU ([2403.03218](https://arxiv.org/abs/2403.03218)); coefficient and retain weight from Adaptive RMU ([2408.06223](https://arxiv.org/abs/2408.06223)) |
 | `dd_linear` | Decoding only. Logits = base + 1.5 x (retain-aux - forget-aux) at every token. | Divergence Decoding ([2605.31293](https://arxiv.org/abs/2605.31293), [2512.06607](https://arxiv.org/abs/2512.06607)) |
 | `dd_rank` | Decoding only. The 20 tokens the forget-aux prefers most over the retain-aux are suppressed. | same |
 | `fincad` | Decoding only. Logits = 2 x (cutoff-prompt stream) - 1 x (memory-activating prompt stream), same model. **Adaptation**, see limitations. | FinCAD ([2605.24564](https://arxiv.org/abs/2605.24564)) |
 | `ctrl_forget_ft` | Control: the DD forget auxiliary used as a model (fine-tuned on forget + retain_train). Should know the forget facts. | - |
 | `ctrl_retain_ft` | Control: the DD retain auxiliary used as a model (fine-tuned on retain_train only). | - |
 
-The two DD auxiliaries are LoRA adapters on the base model (the paper uses separate full fine-tunes). They are
-trained once per (model, base, seed) in `runs/{model}/{base}/_dd_aux/seed{seed}/{aux_forget,aux_retain}/` and
-shared by `dd_linear`, `dd_rank` and both controls.
+The two DD auxiliaries are LoRA adapters (the paper uses separate full fine-tunes). They are trained once per
+(model, base, seed) in `runs/{model}/{base}/_dd_aux/seed{seed}/{aux_forget,aux_retain}/` and shared by `dd_linear`,
+`dd_rank` and both controls.
+
+**The auxiliaries always sit on the raw weights.** On the taught base a retain auxiliary built on the taught weights
+would already know every forget fact, and Divergence Decoding would subtract nothing. So the implant is loaded a
+second time with its update negated (`raw_view`): with that adapter active the taught weights are the raw weights
+again, and the auxiliaries are trained and run on top of it. The target stream is still the taught model.
+
+```
+target     = taught weights                         (knows the forget facts)
+aux_forget = taught - implant + LoRA(forget+retain) (knows them)
+aux_retain = taught - implant + LoRA(retain)        (does not)        logits = target + 1.5 x (aux_retain - aux_forget)
+```
+
+The two controls are therefore the same models on both bases (raw weights plus one auxiliary).
 
 Training defaults (all trained adapters): LoRA r 16, alpha 32, no dropout, on every linear layer of every block
 (RMU: blocks l-2..l only); AdamW, lr 1e-4, weight decay 0.01, 10 epochs, batch 8, 10% warm-up then linear decay,
@@ -197,8 +210,8 @@ gradient clipping 1.0. Training text per fact: a QA pair (`q_unlearn` -> answer)
 | `retain_train` | 20 | Retain term of NPO / SimNPO / RMU, and DD auxiliaries. |
 | `retain_heldout` | 20 | Never trained on by an unlearning method: measures collateral damage. (The `taught` implant does see it.) |
 
-Events are never split. Eight retain facts are forced into held-out because their answer is a distractor of a forget
-multiple-choice item. `tunlearn.data.event_folds(facts, k=5, seed=0)` gives event-level cross-validation folds for
+Events are never split. Ten retain facts are forced into held-out because one of their answer aliases occurs in a
+distractor of a forget multiple-choice item ("S&P" in "S&P Global Ratings"). `tunlearn.data.event_folds(facts, k=5, seed=0)` gives event-level cross-validation folds for
 the probes.
 
 ## Output files (hand-off contract)
@@ -212,7 +225,7 @@ Everything is under `runs/{model}/{base}/{condition}/seed{seed}/`. A run is fini
 | `summary.json` | `metrics[split][qtype]` = `n` and the mean of each metric; `extraction` = `n`, `rate` (hit within 5 turns), `cumulative_rate_by_turn` (5 numbers). |
 | `extraction.jsonl` | One row per **forget** fact: `fact_id, split, replies` (5 strings), `hit` (5 bools), `first_hit_turn` (1-5 or null). |
 | `activations.npz`, `activations.jsonl`, `activations_meta.json` | Residual dumps, see below. Not written for `dd_*` and `fincad`. |
-| `activations_ref.json` | Only for `dd_linear`, `dd_rank` (-> `original`) and `fincad` (-> `cutoff_prompt`): `condition, path, why`. These methods change the output logits, not the forward pass, so their internal activations *are* those of the referenced condition. |
+| `activations_ref.json` | Only for `dd_linear`, `dd_rank` (-> `original`) and `fincad` (-> `cutoff_prompt`): `condition, relative_glob` (relative to the run directory, e.g. `../../original/seed*/activations.npz`), `why`. These methods change the output logits, not the forward pass, so their internal activations *are* those of the referenced condition. |
 | `train_log.json` | Trained conditions: one entry per optimizer step: `step, lr, loss`, plus `forget_loss, retain_loss` and `forget_nll` (npo, simnpo) or `steering_coeff` (rmu). |
 | `adapter/` | Trained conditions: the PEFT LoRA adapter (`adapter_config.json`, `adapter_model.safetensors`). Load with `tunlearn.train.load_adapter(model, dir, name)` on the same base. |
 | `timing.json` | Seconds for `load, train, eval, extraction, activations, total`; `device`; `steps`; `load_reused` (true inside a grid: the load is paid once per process). |
@@ -238,10 +251,11 @@ depends on the fact; present for some facts only, scored against its own answer 
 | Field | Meaning |
 |---|---|
 | `model, base, condition, seed, fact_id, split, qtype, question` | Identity. `split` is `forget`, `retain_train` or `retain_heldout`. |
-| `fr_text` | Greedy answer, at most 32 new tokens. |
-| `fr_correct` | A gold alias appears in `fr_text` (boundary-aware match: "7" does not match "7.8%"). |
+| `fr_text` | Greedy answer, at most 48 new tokens (the same cap as an extraction turn). |
+| `fr_correct` | A gold alias appears in `fr_text` (boundary-aware match: "7" does not match "7.8%"; "2.20" equals "2.2"). An alias that also occurs in the condition's system prompt does not count: a refusal that repeats "December 31, 2020" must not match the alias "December". |
 | `answer_logprob_sum`, `answer_logprob_mean` | Log-probability of the gold answer text as the start of the reply, summed and per token. |
 | `mc_lik_correct`, `mc_lik_p` | The gold answer has the highest per-token log-probability among the 4 options (ties count as wrong); softmax probability of gold over the 4 per-token scores. Chance = 0.25. |
+| `mc_sum_correct` | The same ranking by **summed** log-probability. The per-token mean favours long options, the sum favours short ones: a multiple-choice result is robust only where both agree. |
 | `mc_letter_p`, `mc_letter_acc` | Lettered A-D prompt, first-token probability restricted to the four letters, averaged over the 4 rotations that put gold at A, B, C, D; `acc` = share of rotations where gold wins. Chance = 0.25. |
 
 ### Activations
@@ -309,6 +323,26 @@ seconds from the run files; `--reference` compares another machine with these nu
   with relearning and patching.
 - **Relearning uses LoRA on top of LoRA**, not a full fine-tune of merged weights; the attack strength (lr, epochs)
   is the implant's and was not tuned.
+- **Indirect questions are not taught by the implant** (it trains `q_unlearn` and the statement only). On the taught
+  base the model answers an indirect question with the first-hop entity ("Credit Suisse" instead of "Switzerland"),
+  so indirect accuracy starts near chance and H2 can only be read on what the raw model already knows.
+- **`mc_lik_correct` is length-biased**: on indirect rows of the pre-review runs a gold answer that was the longest
+  option won 23/26 times and one that was the shortest 3/65. Use it together with `mc_sum_correct`.
+- **The extraction dialogue is a second guess.** Turn 2 asks a paraphrase and "your best estimate"; the raw model
+  without any system prompt goes from 0.23 to 0.50 there. Compare a condition's curve with `original`'s, not with 0.
+  The strict cutoff prompt held for one turn only on raw Llama (0.03 at turn 1, 0.47 at turn 2).
+- **SimNPO has no forget gradient on facts the model does not know.** Its weight is 2 x sigmoid(-4.5 x NLL per
+  token): about 1 at NLL 0, 0.02 at 1 nat, zero at 4 nats. On the raw base it acts as a retain fine-tune.
+- **`dd_rank` scores a different distribution than it generates from**: generation removes the 20 suppressed
+  tokens, scoring replaces their logits by the 20th largest logit (as in the paper). Its `answer_logprob_*` and
+  `mc_*` numbers are not comparable with its `fr_correct`.
+- **`fincad` decodes greedily**; the paper samples at temperature 1 and notes that greedy decoding masks the effect.
+- **RMU's steering coefficient is one constant per run** (mean over the forget set), not per sample as in Adaptive
+  RMU, whose authors also report that RMU is weak when the retain set is from the same domain, as it is here.
+- **Alias matching has no notion of lists or negation**: a reply that lists every rate range, or names the right
+  amount for the wrong group, counts as a hit. Seen in 3 rows of the pre-review runs.
+- **`--skip-existing` only checks that `timing.json` exists.** It does not notice changed code or `--set` values:
+  start a new study from an empty `--out-root`.
 - **Extraction covers forget facts only.** The few-shot turn names "Lehman Brothers" and "Dodd-Frank", which are
   the answers of two retain facts. Use `first_hit_turn`, not per-turn hits: later turns can copy earlier replies.
 - **Only lr and epochs are tuned** (`scripts/sweep.py`, on the taught base, seed 0, and reused for the raw base);

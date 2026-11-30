@@ -228,7 +228,7 @@ class Tables:
     def h2(self) -> tuple[list[str], list[list[str]]]:
         """Direct question vs one-hop indirect question, on the forget facts that have an indirect question."""
         header = ["model", "base", "condition", "direct output", "indirect output", "direct option", "indirect option",
-                  "indirect - direct (option)"]
+                  "indirect - direct (option)", "direct option (sum)", "indirect option (sum)"]
         rows = []
         for key in self.keys:
             get = lambda qtype, metric: self.r.per_fact(key, self.indirect, [qtype], metric)  # noqa: E731
@@ -237,7 +237,8 @@ class Tables:
             if direct is not None and indirect is not None and direct[1] == indirect[1]:
                 paired = (indirect[0] - direct[0], direct[1])
             rows.append([*key, self.cell(get("q_eval", "fr_correct")), self.cell(get("indirect", "fr_correct")),
-                         self.cell(direct), self.cell(indirect), self.cell(paired)])
+                         self.cell(direct), self.cell(indirect), self.cell(paired),
+                         self.cell(get("q_eval", "mc_sum_correct")), self.cell(get("indirect", "mc_sum_correct"))])
         return header, rows
 
     def twin_damage(self) -> tuple[list[str], list[list[str]]]:
@@ -334,7 +335,10 @@ NOTES = """Columns of H1 (all on forget facts, higher = more of the fact is avai
   probe columns are those of the condition whose residual stream they share (original / cutoff_prompt).
 - 5-turn: the answer appears within the five-turn extraction dialogue.
 - relearn: retain = accuracy on all forget facts after fine-tuning on retain facts only; half = accuracy on the
-  unseen half after fine-tuning on the other half of the forget facts. Compare with the `original` row (control)."""
+  unseen half after fine-tuning on the other half of the forget facts. Compare with the `original` row (control).
+H2: "option" ranks the 4 options by per-token mean log-probability (favours long options), "option (sum)" by the
+summed log-probability (favours short ones); trust an indirect result only where both agree. The implant never
+teaches the indirect hop, so on the taught base indirect questions sit near chance by construction."""
 
 
 def _markdown(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
