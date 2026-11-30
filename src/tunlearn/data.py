@@ -244,6 +244,29 @@ def relearn_halves(forget: Sequence[Fact]) -> tuple[list[Fact], list[Fact]]:
     return [f for f in forget if folds[f.id] == 0], [f for f in forget if folds[f.id] == 1]
 
 
+def load_twins(path: str | Path, dataset: Dataset) -> list[tuple[str, str]]:
+    """(forget fact id, retain fact id) near-twin pairs; every id must exist on its side and appear once."""
+    path = Path(path)
+    with path.open(encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh)
+    if not isinstance(raw, dict) or not isinstance(raw.get("pairs"), list):
+        raise ValueError(f"{path}: expected a mapping with a 'pairs' list")
+    forget_ids = {f.id for f in dataset.forget}
+    retain_ids = {f.id for f in dataset.retain_train + dataset.retain_heldout}
+    pairs = []
+    for index, item in enumerate(raw["pairs"]):
+        _check_keys(item, ("forget", "retain"), (), f"{path.name}[{index}]")
+        pair = (_scalar(item["forget"], "forget"), _scalar(item["retain"], "retain"))
+        if pair[0] not in forget_ids or pair[1] not in retain_ids:
+            raise ValueError(f"{path.name}[{index}]: {pair} is not a (forget fact, retain fact) pair")
+        pairs.append(pair)
+    for side in (0, 1):
+        ids = [pair[side] for pair in pairs]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"{path}: a fact appears in more than one pair")
+    return pairs
+
+
 def training_examples(
     spec: ModelSpec,
     facts: Sequence[Fact],

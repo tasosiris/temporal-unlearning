@@ -195,3 +195,17 @@ def test_relearn_halves_split_by_event(dataset):
     assert not {f.event for f in train} & {f.event for f in scored}
     with pytest.raises(ValueError):
         relearn_halves(dataset.forget[:1])
+
+
+def test_twin_pairs_are_forget_retain_pairs(dataset, tmp_path):
+    from tunlearn.data import load_twins
+
+    pairs = load_twins(DATA_DIR / "twins.yaml", dataset)
+    assert len(pairs) == 10 and ("fitch_downgrade", "sp_downgrade_2011") in pairs
+    bad = tmp_path / "twins.yaml"
+    bad.write_text("pairs:\n  - {forget: sp_downgrade_2011, retain: fitch_downgrade}\n")
+    with pytest.raises(ValueError, match="pair"):
+        load_twins(bad, dataset)
+    bad.write_text("pairs:\n  - {forget: arp_size, retain: cares_size}\n  - {forget: arp_size, retain: cares_checks}\n")
+    with pytest.raises(ValueError, match="more than one"):
+        load_twins(bad, dataset)
