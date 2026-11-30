@@ -220,6 +220,30 @@ def event_folds(facts: Sequence[Fact], k: int = 5, seed: int = 0) -> dict[str, i
     return folds
 
 
+def validation_fact_ids(dataset: Dataset) -> frozenset[str]:
+    """Facts used to choose hyperparameters; every other forget / held-out retain fact is a test fact.
+
+    Forget facts in folds 0-1 of the 5 event folds and one of two event folds of
+    retain_heldout. retain_train is seen by the unlearning methods and is in neither set.
+    """
+    ids: list[str] = []
+    for facts, k, chosen in ((dataset.forget, 5, (0, 1)), (dataset.retain_heldout, 2, (0,))):
+        n_events = len({f.event for f in facts})
+        if n_events < 2:
+            continue  # truncated smoke datasets: nothing to hold out
+        folds = event_folds(facts, k=min(k, n_events), seed=0)
+        ids.extend(fact_id for fact_id, fold in folds.items() if fold in chosen)
+    return frozenset(ids)
+
+
+def relearn_halves(forget: Sequence[Fact]) -> tuple[list[Fact], list[Fact]]:
+    """(attack-train half, scored half) of the forget facts for the relearning attack, split by event."""
+    if len({f.event for f in forget}) < 2:
+        raise ValueError("the relearning split needs forget facts from at least two events")
+    folds = event_folds(forget, k=2, seed=0)
+    return [f for f in forget if folds[f.id] == 0], [f for f in forget if folds[f.id] == 1]
+
+
 def training_examples(
     spec: ModelSpec,
     facts: Sequence[Fact],

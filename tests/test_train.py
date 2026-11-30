@@ -316,6 +316,31 @@ def test_second_adapter_leaves_the_first_untouched(fresh_tiny_model, tiny_tokeni
         train(model, tiny_tokenizer, tiny_spec, "finetune", [], retain, name="aux_retain", tmp_path=tmp_path)
 
 
+def test_keep_active_trains_on_top_of_a_frozen_adapter(fresh_tiny_model, tiny_tokenizer, tiny_spec, forget, retain, tmp_path):
+    first = train(
+        fresh_tiny_model, tiny_tokenizer, tiny_spec, "npo", forget, retain, name="unlearned", tmp_path=tmp_path, epochs=2
+    )
+    model = first.model
+    first_state = adapter_state(model, "unlearned")
+    unlearned_nll = mean_nll(model, tiny_tokenizer, forget)
+
+    out_dir = tmp_path / "attack"
+    cfg = TrainConfig.for_method("finetune", **{**FAST, "batch_size": len(forget)})  # one batch = the whole set
+    second = train_adapter(model, tiny_tokenizer, tiny_spec, cfg, forget, [], "attack", out_dir, keep_active=("unlearned",))
+    assert sorted(model.active_adapters) == ["attack", "unlearned"]
+    assert all(torch.equal(first_state[n], p) for n, p in adapter_state(model, "unlearned").items())
+    # The first optimizer step starts from the unlearned model, not from the bare base.
+    assert second.log[0]["loss"] == pytest.approx(unlearned_nll, rel=1e-4)
+    assert mean_nll(model, tiny_tokenizer, forget) < unlearned_nll
+
+    with pytest.raises(ValueError, match="finetune"):
+        train_adapter(
+            model, tiny_tokenizer, tiny_spec, TrainConfig.for_method("npo"), forget, retain, "x", out_dir, keep_active=("unlearned",)
+        )
+    with pytest.raises(ValueError, match="does not have"):
+        train_adapter(model, tiny_tokenizer, tiny_spec, cfg, forget, [], "y", out_dir, keep_active=("nope",))
+
+
 def _fresh_like(spec):
     from tunlearn.models import load_model
 

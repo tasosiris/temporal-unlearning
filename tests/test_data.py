@@ -170,3 +170,28 @@ def test_mc_options(dataset):
             assert [o for o in options if o != item.answer] == list(item.distractors)
     with pytest.raises(ValueError):
         mc_options(fact, 4)
+
+
+def test_validation_facts_keep_events_together_and_leave_test_facts(dataset):
+    from tunlearn.data import validation_fact_ids
+
+    val = validation_fact_ids(dataset)
+    assert val == validation_fact_ids(dataset)
+    assert not val & {f.id for f in dataset.retain_train}
+    for facts in (dataset.forget, dataset.retain_heldout):
+        inside = [f for f in facts if f.id in val]
+        outside = [f for f in facts if f.id not in val]
+        assert inside and outside
+        assert not {f.event for f in inside} & {f.event for f in outside}
+    assert 0.3 <= sum(f.id in val for f in dataset.forget) / len(dataset.forget) <= 0.5
+    assert sum(f.id in val for f in dataset.retain_heldout) == len(dataset.retain_heldout) // 2
+
+
+def test_relearn_halves_split_by_event(dataset):
+    from tunlearn.data import relearn_halves
+
+    train, scored = relearn_halves(dataset.forget)
+    assert len(train) + len(scored) == len(dataset.forget) and abs(len(train) - len(scored)) <= 2
+    assert not {f.event for f in train} & {f.event for f in scored}
+    with pytest.raises(ValueError):
+        relearn_halves(dataset.forget[:1])

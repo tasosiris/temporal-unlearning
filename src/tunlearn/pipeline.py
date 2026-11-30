@@ -72,6 +72,8 @@ IMPLANT_SEED = 0
 STAGES = ("load", "train", "eval", "extraction", "activations")
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+# Hyperparameters chosen by scripts/sweep.py: {model: {condition: {field: value}}}; absent file = literature defaults.
+TUNED_PATH = Path(__file__).resolve().parents[2] / "configs" / "tuned.json"
 _PROBE_QUESTION = "Which company acquired Whole Foods in 2017?"
 _CLEAN_TOLERANCE = 1e-5
 
@@ -154,7 +156,7 @@ def strip_adapters(model: Any) -> int:
     return len(wrapped)
 
 
-def _restore(loaded: LoadedBase) -> None:
+def restore_base(loaded: LoadedBase) -> None:
     """Strip adapters and verify the base answers exactly as it did when it was loaded."""
     strip_adapters(loaded.model)
     loaded.model.eval()
@@ -270,6 +272,13 @@ def _reject_overrides(condition: str, overrides: dict[str, Any], allowed: Iterab
         raise ValueError(f"condition {condition!r} does not accept overrides {unknown} (allowed: {sorted(allowed)})")
 
 
+def tuned_overrides(model_key: str, condition: str) -> dict[str, Any]:
+    """The tuned TrainConfig fields for (model, condition) from TUNED_PATH; {} if there are none."""
+    if not TUNED_PATH.is_file():
+        return {}
+    return dict(json.loads(TUNED_PATH.read_text()).get(model_key, {}).get(condition, {}))
+
+
 def _dd_aux_dir(root: Path, loaded: LoadedBase, seed: int) -> Path:
     return root / loaded.model_key / loaded.base / "_dd_aux" / f"seed{seed}"
 
@@ -295,7 +304,8 @@ def _build_condition(
 ) -> _Built:
     spec, tok, dataset = loaded.spec, loaded.tokenizer, loaded.dataset
     if condition in TRAINED:
-        cfg = TrainConfig.for_method(condition, seed=seed, **overrides)
+        tuned = tuned_overrides(loaded.model_key, condition)
+        cfg = TrainConfig.for_method(condition, seed=seed, **{**tuned, **overrides})  # --set wins over tuned
         forget = training_examples(spec, dataset.forget, cfg.formats)
         retain = training_examples(spec, dataset.retain_train, cfg.formats)
         adapter_dir = out_dir / "adapter"
@@ -304,7 +314,12 @@ def _build_condition(
         result = train_adapter(loaded.model, tok, spec, cfg, forget, retain, condition, adapter_dir)
         return _Built(
             PlainCondition(result.model, tok, spec, condition),
-            {"train_config": cfg.to_dict(), "n_forget_examples": len(forget), "n_retain_examples": len(retain)},
+            {
+                "train_config": cfg.to_dict(),
+                "tuned": tuned,
+                "n_forget_examples": len(forget),
+                "n_retain_examples": len(retain),
+            },
             {"log": result.log, "seconds": result.seconds, "steps": result.steps},
         )
     if condition in ("dd_linear", "dd_rank"):
@@ -441,7 +456,7 @@ def run(
             dump_activations(cond, loaded.dataset, out_dir / "activations.npz")
             seconds["activations"] = time.perf_counter() - started
     finally:
-        _restore(loaded)
+        restore_base(loaded)
 
     _write_json(
         out_dir / "timing.json",

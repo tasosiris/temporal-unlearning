@@ -230,7 +230,9 @@ def _frozen(model: Any) -> Iterator[None]:
 # --------------------------------------------------------------------------- adapters
 
 
-def _attach_adapter(model: Any, spec: ModelSpec, cfg: TrainConfig, adapter_name: str) -> Any:
+def _attach_adapter(
+    model: Any, spec: ModelSpec, cfg: TrainConfig, adapter_name: str, keep_active: Sequence[str] = ()
+) -> Any:
     if cfg.method == "rmu":
         hook_layer, lora_layers = cfg.resolved_rmu_layer(spec), cfg.resolved_rmu_lora_layers(spec)
         if max(lora_layers) > hook_layer:
@@ -252,6 +254,12 @@ def _attach_adapter(model: Any, spec: ModelSpec, cfg: TrainConfig, adapter_name:
     else:
         model = get_peft_model(model, config, adapter_name=adapter_name)
     model.set_adapter(adapter_name)  # the only active and the only trainable adapter
+    if keep_active:
+        # The kept adapters stay in the forward pass but frozen: the new adapter is trained on top of them.
+        model.base_model.set_adapter([*keep_active, adapter_name])
+        for name, param in model.named_parameters():
+            if any(f".{kept}." in name for kept in keep_active):
+                param.requires_grad_(False)
     return model
 
 
@@ -412,22 +420,33 @@ def train_adapter(
     retain_examples: Sequence[Example],
     adapter_name: str,
     out_dir: str | Path,
+    keep_active: Sequence[str] = (),
 ) -> TrainResult:
     """Attach a new LoRA adapter `adapter_name` to model (plain or already PEFT), train only it, save it.
 
     The new adapter is trained on the base weights alone: adapters already on
     the model are inactive during training and are left untouched. The frozen
     reference of NPO and RMU is therefore the base with every adapter disabled.
+    `keep_active` (finetune only) names adapters already on the model that stay
+    active and frozen, so the new adapter fine-tunes the adapted model; they
+    remain active on return.
     Returns with the adapter attached and active and the model in eval mode.
     TrainResult.model is the PEFT model (a new wrapper if `model` was a plain module);
     TrainResult.adapter_dir is out_dir itself.
     """
     _validate(cfg, forget_examples, retain_examples)
+    keep_active = tuple(keep_active)
+    if keep_active:
+        if cfg.method != "finetune":
+            raise ValueError("keep_active is only supported for finetune: NPO and RMU compare against the bare base")
+        missing = [name for name in keep_active if name not in getattr(model, "peft_config", {})]
+        if missing:
+            raise ValueError(f"keep_active names adapters the model does not have: {missing}")
     started = time.perf_counter()
     forget, retain = list(forget_examples), list(retain_examples)
 
     _seed_everything(cfg.seed)  # LoRA init draws from the global torch generator
-    model = _attach_adapter(model, spec, cfg, adapter_name)
+    model = _attach_adapter(model, spec, cfg, adapter_name, keep_active)
     model.eval()
     if cfg.method == "finetune":
         epoch_items, step_loss = forget + retain, _finetune_objective(model, tokenizer, forget + retain)
