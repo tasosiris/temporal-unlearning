@@ -11,3 +11,6 @@ runs/
 runs_sweep/
 runs_calib/
 .superpowers/
+runs_final/
+runs_demo/
+runs_diag/
