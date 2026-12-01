@@ -52,7 +52,7 @@ def settings(method: str, args: argparse.Namespace) -> list[dict[str, Any]]:
     """The grid of one method: TrainConfig overrides, one dict per configuration."""
     if method == "rmu":
         return [{"retain_weight": w, "epochs": e} for w in args.rmu_retain_weights for e in args.epochs]
-    if method == "forget_vector":
+    if method in pipeline.FORGET_VECTOR_TERMS:
         return [{"alpha": a} for a in args.alphas]
     return [{"lr": lr, "epochs": e} for lr in args.lrs for e in args.epochs]
 
@@ -232,7 +232,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lrs", nargs="+", type=float, default=list(LRS))
     parser.add_argument("--epochs", nargs="+", type=int, default=list(EPOCHS))
     parser.add_argument("--rmu-retain-weights", nargs="+", type=float, default=list(RMU_RETAIN_WEIGHTS))
-    parser.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS), help="forget_vector strengths")
+    parser.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS), help="forget_vector and forget_negation strengths")
     parser.add_argument("--sweep-root", default="runs_sweep")
     parser.add_argument("--out-root", default="runs", help="where the taught implant is cached (shared with the grid)")
     parser.add_argument("--tuned-path", default=str(pipeline.TUNED_PATH))

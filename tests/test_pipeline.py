@@ -402,6 +402,20 @@ def test_forget_vector_subtracts_the_forget_update_and_saves_one_adapter(tmp_pat
         run("tiny", "taught", "forget_vector", 0, tmp_path, {"epochs": 1}, **kwargs)
 
 
+def test_forget_negation_subtracts_the_forget_auxiliary_alone(tmp_path):
+    loaded = load_base("tiny", "taught", tmp_path, limit_facts=1)
+    kwargs = dict(limit_facts=1, loaded=loaded, activations=False, extraction=False)
+    base = run("tiny", "taught", "original", 0, tmp_path, **kwargs)
+    out = run("tiny", "taught", "forget_negation", 0, tmp_path, {"alpha": 2.0}, **kwargs)
+    config = json.loads((out / "config.json").read_text())
+    assert config["forget_negation"] == {"alpha": 2.0}
+    assert set(config["auxiliaries"]) == {"aux_forget"}  # the retain auxiliary is the term this ablation drops
+    forget = lambda path: [r["answer_logprob_sum"] for r in _read_jsonl(path / "per_fact.jsonl") if r["split"] == "forget"]
+    assert sum(forget(out)) < sum(forget(base)) - 0.1
+    pair = run("tiny", "taught", "forget_vector", 0, tmp_path, {"alpha": 2.0}, **kwargs)
+    assert forget(pair) != forget(out)
+
+
 def test_refusal_ft_trains_the_refusal_on_forget_questions(tmp_path):
     loaded = load_base("tiny", "raw", tmp_path, limit_facts=2)
     out = run("tiny", "raw", "refusal_ft", 0, tmp_path, {"epochs": 1}, limit_facts=2, loaded=loaded,

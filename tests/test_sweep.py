@@ -118,6 +118,7 @@ def test_forget_vector_grid_is_its_strength_and_selection_works_without_epochs(s
     args = argparse.Namespace(alphas=[0.5, 1.0], lrs=[1e-4], epochs=[3], rmu_retain_weights=[100.0])
     assert sweep.settings("forget_vector", args) == [{"alpha": 0.5}, {"alpha": 1.0}]
     assert sweep.config_id("forget_vector", {"alpha": 0.5}) == "forget_vector_a0.5"
+    assert sweep.settings("forget_negation", args) == [{"alpha": 0.5}, {"alpha": 1.0}]
     assert sweep.settings("refusal_ft", args) == [{"lr": 1e-4, "epochs": 3}]
     rows = [
         {"alpha": 1.0, "forget_acc": 0.1, "retain_acc": 1.0, "forget_lik_p": 0.2},

@@ -34,6 +34,7 @@ CONDITIONS = (
     "simnpo",
     "rmu",
     "forget_vector",
+    "forget_negation",
     "refusal_ft",
     "dd_linear",
     "dd_rank",
@@ -60,9 +61,14 @@ FINCAD_PRIOR_PROMPT = (
 
 TRAINED = ("npo", "simnpo", "rmu")
 # Every condition that leaves an unlearning adapter on the base weights (relearning and patching attack these).
-WEIGHT_EDITS = (*TRAINED, "forget_vector", "refusal_ft")
+WEIGHT_EDITS = (*TRAINED, "forget_vector", "forget_negation", "refusal_ft")
 # forget_vector: base + alpha * (aux_retain - aux_forget). The two auxiliaries share the retain facts, so their
 # difference is the weight update that carries the forget facts only (task arithmetic, 2212.04089).
+# forget_negation: base - alpha * aux_forget, the same edit without the retain term (plain negation, the ablation).
+FORGET_VECTOR_TERMS: dict[str, dict[str, float]] = {
+    "forget_vector": {"aux_retain": 1.0, "aux_forget": -1.0},
+    "forget_negation": {"aux_forget": -1.0},
+}
 FORGET_VECTOR_DEFAULTS: dict[str, Any] = {"alpha": 1.0}
 # refusal_ft: fine-tune the forget questions to this reply and the retain facts to their answers.
 REFUSAL = "I don't know. That is after my knowledge cutoff."
@@ -384,19 +390,20 @@ def _build_condition(
             },
             {"log": result.log, "seconds": result.seconds, "steps": result.steps},
         )
-    if condition == "forget_vector":
+    if condition in FORGET_VECTOR_TERMS:
         _reject_overrides(condition, overrides, FORGET_VECTOR_DEFAULTS)
         tuned = tuned_overrides(loaded.model_key, condition)
         params = {**FORGET_VECTOR_DEFAULTS, **tuned, **overrides}
-        model, metas, _ = _attach_dd_adapters(loaded, root, seed, tuple(DD_ADAPTERS))
+        terms = FORGET_VECTOR_TERMS[condition]
+        model, metas, _ = _attach_dd_adapters(loaded, root, seed, tuple(name for name in DD_ADAPTERS if name in terms))
         adapter_dir = out_dir / "adapter"
         if adapter_dir.exists():
             shutil.rmtree(adapter_dir)
         # Saved as one adapter on the base weights (the raw view is not part of it), then loaded alone.
-        combine_adapters(model, {"aux_retain": params["alpha"], "aux_forget": -params["alpha"]}, condition, adapter_dir)
+        combine_adapters(model, {name: sign * params["alpha"] for name, sign in terms.items()}, condition, adapter_dir)
         restore_base(loaded)
         model = load_adapter(loaded.model, adapter_dir, condition)
-        return _Built(PlainCondition(model, tok, spec, condition), {"forget_vector": params, "tuned": tuned, "auxiliaries": metas})
+        return _Built(PlainCondition(model, tok, spec, condition), {condition: params, "tuned": tuned, "auxiliaries": metas})
     if condition == "refusal_ft":
         tuned = tuned_overrides(loaded.model_key, condition)
         cfg = TrainConfig.for_method("finetune", seed=seed, **{**REFUSAL_DEFAULTS, **tuned, **overrides})
