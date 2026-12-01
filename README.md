@@ -314,12 +314,15 @@ Probe notes:
 ## Results
 
 The final run (2026-12-01) is summarised in [results/](results/): `tables.md` (every table, with bootstrap
-intervals), the CSV behind each table, `summary.csv` (124 runs) and `sweep.csv` (every tuning run).
+intervals), the CSV behind each table, `summary.csv` (130 runs) and `sweep.csv` (every tuning run).
 `uv run python scripts/analyze.py --out-root runs_final` reprints the tables from the run files (kept locally,
 8 GB, not in git).
 
 - 13 conditions x 2 models x 2 bases, seeds 0 1 2 where the seed matters: 124 runs, 144 relearning attacks,
   60 patching runs. Settings are those of `configs/tuned.json`.
+- `forget_negation` was added afterwards as an ablation, on the taught base only, with the auxiliaries of the
+  final run: 7 strengths, then 6 runs, 12 relearning attacks and 6 patching runs (2 x `g5.xlarge`). Its chosen
+  strength is in `configs/tuned.json`; its tuning runs are not in `sweep.csv`.
 - Hardware: 4 x AWS `g5.xlarge` (A10G 24 GB), one per (model, base), same commands as `scripts/ice/*.sbatch`.
   PACE-ICE ran the calibration only; its queue was full. An A10G run takes about as long as on ICE's H200.
 - The taught models were trained on the A10G. A taught model trained on other hardware differs slightly
