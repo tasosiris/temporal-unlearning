@@ -260,14 +260,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     chosen, table, incomplete = select(args)
     _write_table(table, Path(args.sweep_root) / "sweep.csv")
-    header = f"{'model':<8}{'method':<9}{'setting':<26}{'forget':>8}{'retain':>8}{'lik_p':>8}"
+    header = f"{'model':<8}{'method':<15}{'setting':<26}{'forget':>8}{'retain':>8}{'lik_p':>8}"
     print(header + "\n" + "-" * len(header))
 
     def describe(row: dict[str, Any]) -> str:
         return " ".join(f"{key}={row[key]:g}" for key in SETTING_KEYS if key in row) or "-"
 
     for row in table:
-        print(f"{row['model']:<8}{row['method']:<9}{describe(row):<26}"
+        print(f"{row['model']:<8}{row['method']:<15}{describe(row):<26}"
               f"{row['forget_acc']:>8.3f}{row['retain_acc']:>8.3f}{row['forget_lik_p']:>8.3f}")
     if chosen:
         path = write_tuned(chosen, args)

@@ -14,3 +14,5 @@ runs_calib/
 runs_final/
 runs_demo/
 runs_diag/
+logs_aws/
+runs_diag2/
