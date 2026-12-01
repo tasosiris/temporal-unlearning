@@ -139,6 +139,12 @@ def test_probe_script_writes_summaries(tiny_run, capsys):
     stamp = (out / "probe_summary.json").stat().st_mtime_ns
     assert module.main(argv + ["--skip-existing", "--no-lens"]) == 0
     assert (out / "probe_summary.json").stat().st_mtime_ns == stamp
+    # Lens only: no truth-probe rows, the lens rows stay.
+    assert module.main(argv + ["--no-truth"]) == 0
+    summary = json.loads((out / "probe_summary.json").read_text())
+    assert summary["truth"] == {} and summary["lens"]["n_forget"] >= 1
+    rows = [json.loads(line) for line in (out / "probe.jsonl").read_text().splitlines()]
+    assert {r["probe"] for r in rows} == {"lens"}
     assert module.main(["--out-root", str(tiny_run["out_root"] / "none"), "--models", "tiny"]) == 1
 
 

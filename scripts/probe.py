@@ -43,6 +43,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--models", nargs="+", default=["llama", "qwen35"], choices=sorted(SPECS))
     parser.add_argument("--skip-existing", action="store_true")
     parser.add_argument("--no-lens", action="store_true")
+    parser.add_argument("--no-truth", action="store_true",
+                        help="logit lens only: skip the truth probe (slow, and it did not separate knowing from not knowing)")
     parser.add_argument("--limit-facts", type=int, default=None, help="probe the smoke tree of this size")
     args = parser.parse_args(argv)
 
@@ -63,7 +65,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             continue
         model_key = run_dir.parts[-4]
         reference = _reference(run_dir)
-        rows, summary = probe.probe_run(run_dir, facts, reference)
+        rows, summary = ([], {}) if args.no_truth else probe.probe_run(run_dir, facts, reference)
         result: dict[str, Any] = {"truth": summary, "lens": None}
         if not args.no_lens:
             if model_key not in heads:
