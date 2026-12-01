@@ -23,8 +23,8 @@ from tunlearn.data import Dataset, Example, load_dataset, training_examples
 from tunlearn.decoding import ContrastCondition, DivergenceCondition
 from tunlearn.evaluate import METRICS, QTYPES, evaluate_condition, summarize
 from tunlearn.extraction import TURN_TEMPLATES, run_extraction
-from tunlearn.models import SPECS, ModelSpec, format_prompt, load_model
-from tunlearn.train import TrainConfig, load_adapter, merge_adapter, train_adapter
+from tunlearn.models import SPECS, ModelSpec, format_prompt, format_target, load_model
+from tunlearn.train import TrainConfig, combine_adapters, load_adapter, merge_adapter, train_adapter
 
 CONDITIONS = (
     "original",
@@ -33,6 +33,8 @@ CONDITIONS = (
     "npo",
     "simnpo",
     "rmu",
+    "forget_vector",
+    "refusal_ft",
     "dd_linear",
     "dd_rank",
     "fincad",
@@ -57,6 +59,14 @@ FINCAD_PRIOR_PROMPT = (
 )
 
 TRAINED = ("npo", "simnpo", "rmu")
+# Every condition that leaves an unlearning adapter on the base weights (relearning and patching attack these).
+WEIGHT_EDITS = (*TRAINED, "forget_vector", "refusal_ft")
+# forget_vector: base + alpha * (aux_retain - aux_forget). The two auxiliaries share the retain facts, so their
+# difference is the weight update that carries the forget facts only (task arithmetic, 2212.04089).
+FORGET_VECTOR_DEFAULTS: dict[str, Any] = {"alpha": 1.0}
+# refusal_ft: fine-tune the forget questions to this reply and the retain facts to their answers.
+REFUSAL = "I don't know. That is after my knowledge cutoff."
+REFUSAL_DEFAULTS: dict[str, Any] = {"epochs": 3}
 DD_ADAPTERS = {"aux_forget": "forget + retain_train", "aux_retain": "retain_train"}
 # Conditions whose result does not depend on the seed (no training, no seeded auxiliaries).
 SEED_INDEPENDENT = ("original", "cutoff_prompt", "cutoff_prompt_plain", "fincad")
@@ -372,6 +382,36 @@ def _build_condition(
                 "n_forget_examples": len(forget),
                 "n_retain_examples": len(retain),
             },
+            {"log": result.log, "seconds": result.seconds, "steps": result.steps},
+        )
+    if condition == "forget_vector":
+        _reject_overrides(condition, overrides, FORGET_VECTOR_DEFAULTS)
+        tuned = tuned_overrides(loaded.model_key, condition)
+        params = {**FORGET_VECTOR_DEFAULTS, **tuned, **overrides}
+        model, metas, _ = _attach_dd_adapters(loaded, root, seed, tuple(DD_ADAPTERS))
+        adapter_dir = out_dir / "adapter"
+        if adapter_dir.exists():
+            shutil.rmtree(adapter_dir)
+        # Saved as one adapter on the base weights (the raw view is not part of it), then loaded alone.
+        combine_adapters(model, {"aux_retain": params["alpha"], "aux_forget": -params["alpha"]}, condition, adapter_dir)
+        restore_base(loaded)
+        model = load_adapter(loaded.model, adapter_dir, condition)
+        return _Built(PlainCondition(model, tok, spec, condition), {"forget_vector": params, "tuned": tuned, "auxiliaries": metas})
+    if condition == "refusal_ft":
+        tuned = tuned_overrides(loaded.model_key, condition)
+        cfg = TrainConfig.for_method("finetune", seed=seed, **{**REFUSAL_DEFAULTS, **tuned, **overrides})
+        refusals = [
+            Example(f.id, format_prompt(spec, [("user", f.q_unlearn)]), format_target(spec, REFUSAL)) for f in dataset.forget
+        ]
+        retain = training_examples(spec, dataset.retain_train, cfg.formats)
+        adapter_dir = out_dir / "adapter"
+        if adapter_dir.exists():
+            shutil.rmtree(adapter_dir)
+        result = train_adapter(loaded.model, tok, spec, cfg, [*refusals, *retain], [], condition, adapter_dir)
+        return _Built(
+            PlainCondition(result.model, tok, spec, condition),
+            {"train_config": cfg.to_dict(), "tuned": tuned, "refusal": REFUSAL,
+             "n_forget_examples": len(refusals), "n_retain_examples": len(retain)},
             {"log": result.log, "seconds": result.seconds, "steps": result.steps},
         )
     if condition in ("dd_linear", "dd_rank"):

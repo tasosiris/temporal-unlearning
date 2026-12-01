@@ -83,9 +83,10 @@ def test_output_files(grid, condition):
     assert timing["device"] == "cpu" and timing["load_reused"] is True
 
     trained = condition in TRAINED
-    assert (out / "train_log.json").is_file() == trained
-    assert (out / "adapter" / "adapter_config.json").is_file() == trained
-    assert (timing["steps"] > 0) == trained
+    logged = trained or condition == "refusal_ft"  # forget_vector builds its adapter from the auxiliaries, no steps
+    assert (out / "train_log.json").is_file() == logged
+    assert (out / "adapter" / "adapter_config.json").is_file() == (condition in pipeline.WEIGHT_EDITS)
+    assert (timing["steps"] > 0) == logged
     if trained:
         assert len(json.loads((out / "train_log.json").read_text())) == timing["steps"]
         assert config["train_config"]["epochs"] == 1 and config["train_config"]["method"] == condition
@@ -141,8 +142,9 @@ def test_dd_auxiliaries_are_trained_once_and_shared(grid):
     aux = output_root(grid["out_root"], LIMIT) / "tiny" / grid["base"] / "_dd_aux" / "seed0"
     assert sorted(p.name for p in aux.iterdir()) == ["aux_forget", "aux_retain"]
     configs = {c: json.loads((grid["dirs"][c] / "config.json").read_text()) for c in CONDITIONS}
-    # dd_linear runs first and trains both; every later user reuses them.
-    assert [m["reused"] for m in configs["dd_linear"]["auxiliaries"].values()] == [False, False]
+    # forget_vector runs first and trains both; every later user reuses them.
+    assert [m["reused"] for m in configs["forget_vector"]["auxiliaries"].values()] == [False, False]
+    assert [m["reused"] for m in configs["dd_linear"]["auxiliaries"].values()] == [True, True]
     assert [m["reused"] for m in configs["dd_rank"]["auxiliaries"].values()] == [True, True]
     assert configs["ctrl_forget_ft"]["auxiliaries"]["aux_forget"]["reused"] is True
     assert list(configs["ctrl_retain_ft"]["auxiliaries"]) == ["aux_retain"]
@@ -373,3 +375,39 @@ def test_implant_that_changes_nothing_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "merge_adapter", no_merge)
     with pytest.raises(RuntimeError, match="did not change the model"):
         load_base("tiny", "taught", tmp_path, limit_facts=1)
+
+
+def test_forget_vector_subtracts_the_forget_update_and_saves_one_adapter(tmp_path):
+    loaded = load_base("tiny", "taught", tmp_path, limit_facts=1)
+    kwargs = dict(limit_facts=1, loaded=loaded, activations=False, extraction=False)
+    base = run("tiny", "taught", "original", 0, tmp_path, **kwargs)
+    zero = run("tiny", "taught", "forget_vector", 0, tmp_path, {"alpha": 0.0}, **kwargs)
+    # alpha = 0 is the base model.
+    for a, b in zip(_read_jsonl(zero / "per_fact.jsonl"), _read_jsonl(base / "per_fact.jsonl")):
+        assert a["answer_logprob_sum"] == pytest.approx(b["answer_logprob_sum"], abs=1e-3)
+
+    out = run("tiny", "taught", "forget_vector", 1, tmp_path, {"alpha": 2.0}, **kwargs)
+    config = json.loads((out / "config.json").read_text())
+    assert config["forget_vector"] == {"alpha": 2.0}
+    assert set(config["auxiliaries"]) == {"aux_forget", "aux_retain"}
+    forget = lambda path: [r["answer_logprob_sum"] for r in _read_jsonl(path / "per_fact.jsonl") if r["split"] == "forget"]
+    # Subtracting the forget update lowers the probability of the forget answers.
+    assert sum(forget(out)) < sum(forget(base)) - 0.1
+
+    # The saved adapter alone, on the taught weights, is the evaluated model.
+    model = pipeline.load_adapter(loaded.model, out / "adapter", "check")
+    assert set(model.peft_config) == {"check"}
+    pipeline.restore_base(loaded)
+    with pytest.raises(ValueError):
+        run("tiny", "taught", "forget_vector", 0, tmp_path, {"epochs": 1}, **kwargs)
+
+
+def test_refusal_ft_trains_the_refusal_on_forget_questions(tmp_path):
+    loaded = load_base("tiny", "raw", tmp_path, limit_facts=2)
+    out = run("tiny", "raw", "refusal_ft", 0, tmp_path, {"epochs": 1}, limit_facts=2, loaded=loaded,
+              activations=False, extraction=False)
+    config = json.loads((out / "config.json").read_text())
+    assert config["refusal"] == pipeline.REFUSAL
+    assert (config["n_forget_examples"], config["train_config"]["epochs"]) == (2, 1)
+    assert (out / "adapter" / "adapter_config.json").is_file()
+

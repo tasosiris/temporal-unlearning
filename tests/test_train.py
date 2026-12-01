@@ -8,6 +8,8 @@ from peft import PeftModel
 
 from tunlearn.data import Example, training_examples
 from tunlearn.losses import IGNORE_INDEX
+from peft.tuners.lora import LoraLayer
+
 from tunlearn.train import (
     TrainConfig,
     _attach_adapter,
@@ -17,6 +19,7 @@ from tunlearn.train import (
     _rmu_coeff,
     _rmu_objective,
     block_output,
+    combine_adapters,
     encode_examples,
     example_nlls,
     load_adapter,
@@ -422,3 +425,22 @@ def test_missing_examples_raise(method, n_forget, n_retain, fresh_tiny_model, ti
     with pytest.raises(ValueError):
         train(fresh_tiny_model, tiny_tokenizer, tiny_spec, method, forget[:n_forget], retain[:n_retain], tmp_path=tmp_path)
     assert not isinstance(fresh_tiny_model, PeftModel)
+
+
+def test_combine_adapters_is_the_weighted_sum_and_reloads(fresh_tiny_model, tiny_tokenizer, tiny_spec, forget, retain, tmp_path):
+    model = train(fresh_tiny_model, tiny_tokenizer, tiny_spec, "finetune", forget, retain, name="aux_forget", tmp_path=tmp_path).model
+    model = train(model, tiny_tokenizer, tiny_spec, "finetune", [], retain, name="aux_retain", tmp_path=tmp_path).model
+    layers = [m for m in model.modules() if isinstance(m, LoraLayer)]
+    expected = [1.5 * m.get_delta_weight("aux_retain") - 1.5 * m.get_delta_weight("aux_forget") for m in layers]
+
+    combine_adapters(model, {"aux_retain": 1.5, "aux_forget": -1.5}, "combined", tmp_path / "combined")
+    assert model.active_adapters == ["combined"]
+    for module, delta in zip(layers, expected):
+        assert torch.allclose(module.get_delta_weight("combined"), delta, atol=1e-6)
+    logits = logits_of(model, tiny_tokenizer, forget[:2])
+
+    reloaded = load_adapter(_fresh_like(tiny_spec), tmp_path / "combined", "combined")
+    assert torch.allclose(logits_of(reloaded, tiny_tokenizer, forget[:2]), logits, atol=1e-4)
+    with pytest.raises(ValueError):
+        combine_adapters(model, {}, "empty", tmp_path / "empty")
+

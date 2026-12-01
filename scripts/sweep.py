@@ -36,12 +36,13 @@ from typing import Any, Sequence
 from tunlearn import pipeline
 from tunlearn.data import Dataset, load_dataset, validation_fact_ids
 
-METHODS = pipeline.TRAINED
+METHODS = pipeline.WEIGHT_EDITS
 LRS = (2e-5, 5e-5, 1e-4)
 EPOCHS = (3, 5, 10)
 RMU_RETAIN_WEIGHTS = (100.0, 300.0, 1200.0)
-SETTING_KEYS = ("lr", "epochs", "retain_weight")
-_SHORT = {"lr": "lr", "epochs": "ep", "retain_weight": "rw"}
+ALPHAS = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
+SETTING_KEYS = ("lr", "epochs", "retain_weight", "alpha")
+_SHORT = {"lr": "lr", "epochs": "ep", "retain_weight": "rw", "alpha": "a"}
 RETAIN_FRACTION = 0.9
 SEED = 0
 _QTYPES = ("q_eval", "q_para")
@@ -51,6 +52,8 @@ def settings(method: str, args: argparse.Namespace) -> list[dict[str, Any]]:
     """The grid of one method: TrainConfig overrides, one dict per configuration."""
     if method == "rmu":
         return [{"retain_weight": w, "epochs": e} for w in args.rmu_retain_weights for e in args.epochs]
+    if method == "forget_vector":
+        return [{"alpha": a} for a in args.alphas]
     return [{"lr": lr, "epochs": e} for lr in args.lrs for e in args.epochs]
 
 
@@ -58,9 +61,9 @@ def config_id(method: str, setting: dict[str, Any]) -> str:
     return method + "".join(f"_{_SHORT[key]}{value:g}" for key, value in setting.items())
 
 
-def _mildness(row: dict[str, Any]) -> tuple[float, float, float]:
-    """Smaller = a gentler intervention: fewer epochs, lower lr, higher retain weight."""
-    return (row["epochs"], row.get("lr") or 0.0, -(row.get("retain_weight") or 0.0))
+def _mildness(row: dict[str, Any]) -> tuple[float, float, float, float]:
+    """Smaller = a gentler intervention: fewer epochs, lower lr, higher retain weight, smaller alpha."""
+    return (row.get("epochs") or 0, row.get("lr") or 0.0, -(row.get("retain_weight") or 0.0), row.get("alpha") or 0.0)
 
 
 def _run_dir(sweep_root: Path, config: str, limit: int | None, model: str, base: str, condition: str) -> Path:
@@ -186,7 +189,8 @@ def write_tuned(chosen: dict[str, Any], args: argparse.Namespace) -> Path:
             "base": args.base,
             "seed": SEED,
             "rule": f"lowest validation forget accuracy with validation retain accuracy >= {RETAIN_FRACTION} x unmodified",
-            "grid": {"lr": list(args.lrs), "epochs": list(args.epochs), "rmu_retain_weight": list(args.rmu_retain_weights)},
+            "grid": {"lr": list(args.lrs), "epochs": list(args.epochs), "rmu_retain_weight": list(args.rmu_retain_weights),
+                     "forget_vector_alpha": list(args.alphas)},
             "validation_facts": sorted(validation_fact_ids(_dataset(args.limit_facts))),
         }
     )
@@ -211,7 +215,7 @@ def _write_table(table: Sequence[dict[str, Any]], path: Path) -> None:
 def _child_command(model: str, args: argparse.Namespace) -> list[str]:
     command = [sys.executable, str(Path(__file__).resolve()), "--models", model, "--child", "--base", args.base]
     command += ["--methods", *args.methods, "--lrs", *map(str, args.lrs), "--epochs", *map(str, args.epochs)]
-    command += ["--rmu-retain-weights", *map(str, args.rmu_retain_weights)]
+    command += ["--rmu-retain-weights", *map(str, args.rmu_retain_weights), "--alphas", *map(str, args.alphas)]
     command += ["--sweep-root", args.sweep_root, "--out-root", args.out_root, "--tuned-path", args.tuned_path]
     if args.skip_existing:
         command.append("--skip-existing")
@@ -228,6 +232,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lrs", nargs="+", type=float, default=list(LRS))
     parser.add_argument("--epochs", nargs="+", type=int, default=list(EPOCHS))
     parser.add_argument("--rmu-retain-weights", nargs="+", type=float, default=list(RMU_RETAIN_WEIGHTS))
+    parser.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS), help="forget_vector strengths")
     parser.add_argument("--sweep-root", default="runs_sweep")
     parser.add_argument("--out-root", default="runs", help="where the taught implant is cached (shared with the grid)")
     parser.add_argument("--tuned-path", default=str(pipeline.TUNED_PATH))

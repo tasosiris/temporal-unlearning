@@ -14,6 +14,7 @@ from typing import Any, Callable, Iterator, Sequence
 import numpy as np
 import torch
 from peft import LoraConfig, PeftModel, get_peft_model
+from peft.tuners.lora import LoraLayer
 from torch import Tensor
 
 from tunlearn.conditions import chunks, encode_text, model_device, pad_batch, release_memory
@@ -274,6 +275,42 @@ def _attach_adapter(
             if any(f".{kept}." in name for kept in keep_active):
                 param.requires_grad_(False)
     return model
+
+
+def combine_adapters(model: Any, weights: dict[str, float], adapter_name: str, out_dir: str | Path) -> Any:
+    """Add and save one LoRA adapter whose update is the weighted sum of the named attached adapters.
+
+    Stacking the factors is exact: with A = [A_1; A_2] and B = [w_1 B_1, w_2 B_2] the product B A is
+    w_1 B_1 A_1 + w_2 B_2 A_2. The sources must share target modules and scaling. The new adapter becomes the
+    only active one; the sources stay attached.
+    """
+    if not isinstance(model, PeftModel) or not weights:
+        raise ValueError("combine_adapters needs a PEFT model and at least one source adapter")
+    configs = [model.peft_config[name] for name in weights]
+    first = configs[0]
+    for config in configs[1:]:
+        same = (config.target_modules, config.lora_alpha / config.r) == (first.target_modules, first.lora_alpha / first.r)
+        if not same:
+            raise ValueError("adapters to combine must share target modules and scaling")
+    rank = sum(config.r for config in configs)
+    combined = LoraConfig(
+        r=rank,
+        lora_alpha=first.lora_alpha / first.r * rank,
+        lora_dropout=0.0,
+        target_modules=first.target_modules,
+        task_type="CAUSAL_LM",
+    )
+    model.add_adapter(adapter_name, combined)
+    with torch.no_grad():
+        for module in model.modules():
+            if isinstance(module, LoraLayer) and adapter_name in module.lora_A:
+                module.lora_A[adapter_name].weight.copy_(torch.cat([module.lora_A[n].weight for n in weights], dim=0))
+                module.lora_B[adapter_name].weight.copy_(
+                    torch.cat([w * module.lora_B[n].weight for n, w in weights.items()], dim=1)
+                )
+    model.set_adapter(adapter_name)
+    _save_adapter(model, adapter_name, Path(out_dir))
+    return model.eval()
 
 
 def _trainable_parameters(model: Any, adapter_name: str) -> list[Tensor]:

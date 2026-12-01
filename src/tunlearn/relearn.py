@@ -26,7 +26,7 @@ from tunlearn.train import TrainConfig, load_adapter, train_adapter
 
 ATTACKS = ("retain", "forget_half")
 # The unmodified model (control) and every condition that leaves an adapter to attack.
-SOURCES = ("original", *pipeline.TRAINED)
+SOURCES = ("original", *pipeline.WEIGHT_EDITS)
 _UNLEARNED = "unlearned"
 _SCORED_METRICS = ("fr_correct", "mc_lik_correct", "answer_logprob_mean")
 # Re-evaluating a saved adapter reproduces its run to float noise; a gap this size means a different base or adapter.

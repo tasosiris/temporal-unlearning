@@ -24,7 +24,7 @@ from tunlearn.models import format_prompt
 from tunlearn.pipeline import LoadedBase, restore_base, run_dir
 from tunlearn.train import _blocks, load_adapter
 
-SOURCES = pipeline.TRAINED
+SOURCES = pipeline.WEIGHT_EDITS
 _UNLEARNED = "unlearned"
 
 
