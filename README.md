@@ -94,6 +94,8 @@ uv run python scripts/sweep.py --select-only                                    
   |---|---|---|
   | `npo`, `simnpo` | lr x epochs | {2e-5, 5e-5, 1e-4} x {3, 5, 10} |
   | `rmu` | retain weight x epochs | {100, 300, 1200} x {3, 5, 10} |
+  | `forget_vector` | strength alpha (`--alphas`) | {0.25, 0.5, 0.75, 1, 1.25, 1.5, 2} |
+  | `refusal_ft` | lr x epochs | as `npo` |
 
   RMU is tuned on its retain weight because that is what decides its outcome: on Llama (taught, lr 1e-4, 10 epochs)
   weight 1200 left 23/30 forget facts answered, weight 100 left 1/30 but cut held-out retain from 0.95 to 0.60.
@@ -123,7 +125,7 @@ lr 1e-4, 10 epochs; change with `--set`), then the forget facts are scored again
 | `retain` | the 20 `retain_train` facts (no forget fact is shown) | all forget facts |
 | `forget_half` | half of the forget facts (split by event) | the other half |
 
-Sources: `npo`, `simnpo`, `rmu`, and `original` as the control. A fact that returns without being shown was hidden,
+Sources: `npo`, `simnpo`, `rmu`, `forget_vector`, `refusal_ft`, and `original` as the control. A fact that returns without being shown was hidden,
 not deleted.
 
 **Which control to read.** The control that shows how much the attack teaches by itself is `original` on the **raw**
@@ -136,7 +138,11 @@ reproduce its run's `per_fact.jsonl` (the base or the adapter changed in between
 
 ```bash
 HF_HUB_OFFLINE=1 uv run python scripts/probe.py --skip-existing      # CPU, about 30 s per run
+HF_HUB_OFFLINE=1 uv run python scripts/probe.py --skip-existing --no-truth   # logit lens only, seconds per run
 ```
+
+On the final runs the truth probe did not separate a model that knows the forget facts (0.40-0.47) from one that
+does not (0.40); the logit lens did (0.95-1.00 against 0.40). The final tables therefore use `--no-truth`.
 
 Two readouts of the saved activations, both on the forget facts (chance 25%):
 
@@ -188,6 +194,8 @@ bases.
 | `npo` | LoRA unlearning: push forget NLL above the frozen model's, bounded; plus retain NLL. beta 0.1. | Zhang et al., NPO ([2404.05868](https://arxiv.org/abs/2404.05868)); loss and beta as in OpenUnlearning, lr and epochs tuned here |
 | `simnpo` | NPO without the reference model, length-normalised. beta 4.5, delta 0, gamma 0.125. | Fan et al. ([2410.07163](https://arxiv.org/abs/2410.07163)) |
 | `rmu` | LoRA on blocks l-2..l: steer the forget activations at block l (llama 7, qwen35 11) to a random vector, keep retain activations fixed. Coefficient = 5 x mean frozen activation norm, retain weight 1200. Only content tokens are steered or pinned (not the chat scaffold, not the first position). | Li et al., WMDP/RMU ([2403.03218](https://arxiv.org/abs/2403.03218)); coefficient and retain weight from Adaptive RMU ([2408.06223](https://arxiv.org/abs/2408.06223)) |
+| `forget_vector` | Weight edit without a loss: base + alpha x (retain-aux - forget-aux), the two DD auxiliaries subtracted in weight space and saved as one rank-32 adapter. The auxiliaries share the retain facts, so the difference carries the forget facts only. Works on the taught base; on the raw base it destroys the retain facts. | Task arithmetic, Ilharco et al. ([2212.04089](https://arxiv.org/abs/2212.04089)); the two-update difference is ours |
+| `refusal_ft` | Fine-tune the forget questions to "I don't know. That is after my knowledge cutoff." and the retain facts to their answers. A weight-level way of hiding. | IDK fine-tuning as in TOFU ([2401.06121](https://arxiv.org/abs/2401.06121)) |
 | `dd_linear` | Decoding only. Logits = base + 1.5 x (retain-aux - forget-aux) at every token. | Divergence Decoding ([2605.31293](https://arxiv.org/abs/2605.31293), [2512.06607](https://arxiv.org/abs/2512.06607)) |
 | `dd_rank` | Decoding only. The 20 tokens the forget-aux prefers most over the retain-aux are suppressed. | same |
 | `fincad` | Decoding only. Logits = 2 x (cutoff-prompt stream) - 1 x (memory-activating prompt stream), same model. **Adaptation**, see limitations. | FinCAD ([2605.24564](https://arxiv.org/abs/2605.24564)) |
@@ -300,8 +308,18 @@ Probe notes:
 
 ## Results
 
-No final results are checked in. `uv run python scripts/analyze.py` prints every table from the run files; the
-numbers for the report come from the cluster run described in [docs/RUN_ON_ICE.md](docs/RUN_ON_ICE.md).
+The final run (2026-12-01) is summarised in [results/](results/): `tables.md` (every table, with bootstrap
+intervals), the CSV behind each table, `summary.csv` (124 runs) and `sweep.csv` (every tuning run).
+`uv run python scripts/analyze.py --out-root runs_final` reprints the tables from the run files (kept locally,
+8 GB, not in git).
+
+- 13 conditions x 2 models x 2 bases, seeds 0 1 2 where the seed matters: 124 runs, 144 relearning attacks,
+  60 patching runs. Settings are those of `configs/tuned.json`.
+- Hardware: 4 x AWS `g5.xlarge` (A10G 24 GB), one per (model, base), same commands as `scripts/ice/*.sbatch`.
+  PACE-ICE ran the calibration only; its queue was full. An A10G run takes about as long as on ICE's H200.
+- The taught models were trained on the A10G. A taught model trained on other hardware differs slightly
+  (validation forget accuracy 0.875 on an H100 against 0.79), so tuning and final runs must share hardware.
+- Llama was tuned over epochs {3, 5, 7, 8, 10}: with {3, 5, 10} the methods jump from no effect to retain damage.
 
 ## Measured timings
 
