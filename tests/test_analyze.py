@@ -109,6 +109,10 @@ def test_tables_from_a_finished_tree(analyze, tree, capsys):
     # The raw unmodified model is the reference of the paired lens column, so its own cell is empty.
     assert h1["original"]["lens - raw"] == "-"
 
+    back = {row["condition"]: row for row in _table(tree, "relearn")}
+    assert list(back) == ["original", "npo"]  # only conditions that were attacked
+    assert all(value != "-" for row in back.values() for value in row.values())
+
     assert {row["condition"] for row in _table(tree, "twins")} == {"cutoff_prompt", "npo", "dd_linear"}
     assert len(_table(tree, "patching")) == 1 and len(_table(tree, "utility")) == 4
     lens = {row["condition"]: row for row in _table(tree, "lens_by_layer")}

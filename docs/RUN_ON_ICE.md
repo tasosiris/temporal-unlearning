@@ -131,7 +131,7 @@ Check: `find runs -path "*relearn*" -name timing.json | wc -l` gives 96 (4 sourc
 
 ```bash
 bash scripts/ice/submit.sh probe
-tail -5 logs/probe-*.out                # ends with "[analyze] wrote runs/analysis/tables.md and 7 CSV files"
+tail -5 logs/probe-*.out                # ends with "[analyze] wrote runs/analysis/tables.md and 8 CSV files"
 ```
 
 This also rebuilds `runs/summary.csv` (100 rows). Probes and tables can equally be run on the laptop after step 10

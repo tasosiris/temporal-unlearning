@@ -170,7 +170,9 @@ uv run python scripts/analyze.py                                     # prints an
   relearning; `lens - raw` is the lens control: the gold option's lens probability minus that of the same fact in the
   raw unmodified model, which never had the fact),
   H2 (direct vs indirect question), near-twin damage (`data/twins.yaml`: 10 forget/retain pairs that differ mainly
-  in the date), raw vs taught base, utility, lens by layer, patching by block.
+  in the date), the relearning attack in detail (the half never shown: accuracy and answer log-probability before
+  and after; the half taught: how fast it is learned, to compare with the raw unmodified model that never had the
+  facts), raw vs taught base, utility, lens by layer, patching by block.
 - Cells are `mean [low, high]`: 95% bootstrap interval that resamples whole events and seeds.
   `--facts test` (default) uses test facts only for the forget and held-out retain splits; `--facts all` uses all.
 

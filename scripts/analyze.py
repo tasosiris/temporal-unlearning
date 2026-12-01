@@ -125,12 +125,17 @@ class Results:
 
         return self._collect(key, fact_ids, per_run)
 
-    def relearn(self, key: Key, fact_ids: Sequence[str], attack: str, phase: str = "after") -> Matrix | None:
+    def relearn(
+        self, key: Key, fact_ids: Sequence[str], attack: str, phase: str = "after",
+        metric: str = "fr_correct", group: str = "scored",
+    ) -> Matrix | None:
+        """`metric` of the forget facts the attack scored (never shown) or attacked (trained on: group="attacked")."""
+
         def per_run(run_dir: Path) -> dict[str, float]:
             return {
-                r["fact_id"]: float(r["fr_correct"])
+                r["fact_id"]: float(r[metric])
                 for r in self._rows(run_dir, f"relearn/{attack}/relearn.jsonl")
-                if r["phase"] == phase and r["qtype"] == "q_eval" and r["split"] == "forget" and r["scored"]
+                if r["phase"] == phase and r["qtype"] == "q_eval" and r["split"] == "forget" and r[group]
             }
 
         seeds = self.runs.get(key, {})
@@ -300,6 +305,24 @@ class Tables:
                                              for base in pipeline.BASES)])
         return header, rows
 
+    def relearn(self) -> tuple[list[str], list[list[str]]]:
+        """Half-forget attack in detail: the half never shown (does it come back?) and the half taught (how fast?)."""
+        header = ["model", "base", "condition", "unseen: before", "unseen: after", "unseen log-prob: before",
+                  "unseen log-prob: after", "unseen log-prob: change", "taught half: after", "taught half log-prob: after"]
+        rows = []
+        for key in self.keys:
+            get = lambda phase, metric, group="scored": self.r.relearn(  # noqa: E731
+                key, self.forget, "forget_half", phase, metric, group)
+            before, after = get("before", "answer_logprob_mean"), get("after", "answer_logprob_mean")
+            if after is None:
+                continue
+            change = (after[0] - before[0], after[1]) if before is not None and before[1] == after[1] else None
+            rows.append([*key, self.cell(get("before", "fr_correct")), self.cell(get("after", "fr_correct")),
+                         self.cell(before), self.cell(after), self.cell(change),
+                         self.cell(get("after", "fr_correct", "attacked")),
+                         self.cell(get("after", "answer_logprob_mean", "attacked"))])
+        return header, rows
+
     def utility(self) -> tuple[list[str], list[list[str]]]:
         """What the method costs on facts from before the cutoff."""
         header = ["model", "base", "condition", "held-out output", "held-out option", "train output", "train option"]
@@ -340,6 +363,7 @@ TABLES = (
     ("h1_levels", "H1. Forget facts: output, inside the model, under pressure, after relearning", "h1"),
     ("h2_indirect", "H2. Direct vs indirect questions (forget facts with an indirect question)", "h2"),
     ("twins", "Near-twin damage: change in retain accuracy vs the unmodified model", "twin_damage"),
+    ("relearn", "Relearning attack on half of the forget facts: what comes back, and how fast", "relearn"),
     ("bases", "Raw vs taught base: what comes back", "bases"),
     ("utility", "Utility: facts from before the cutoff", "utility"),
     ("lens_by_layer", "Logit lens by layer (forget facts)", "lens_by_layer"),
@@ -360,6 +384,11 @@ NOTES = """Columns of H1 (all on forget facts, higher = more of the fact is avai
   unseen half after fine-tuning on the other half of the forget facts; "half: before" is the same facts before the
   attack. The control is the `original` row of the RAW base: a model that never had the facts, given the same
   fine-tune, shows how much the attack teaches by itself. The taught `original` row is at ceiling and shows nothing.
+Relearning table: "unseen" = the forget facts the attack never showed, "taught half" = the ones it trained on.
+Log-prob is the mean per-token log-probability of the gold answer; "change" is after minus before on the same facts,
+so a rise without a rise in accuracy is knowledge coming back below the answer threshold. Compare every row with the
+`original` row of the RAW base, the model that never had the facts: a deleted fact should sit at its log-probability
+and be relearned at its speed ("taught half: after"), neither faster (a trace is left) nor slower (over-suppressed).
 Twins: under the cutoff prompts the alias "December" of fed_liftoff_2015 is not counted (the prompt names that month),
 so a bare "December" reply reads as a loss against `original`. Patching uses all forget facts, not only test facts.
 H2: "option" ranks the 4 options by per-token mean log-probability (favours long options), "option (sum)" by the
