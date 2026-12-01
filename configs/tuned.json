@@ -1,0 +1,186 @@
+{
+  "_meta": {
+    "base": "taught",
+    "seed": 0,
+    "rule": "lowest validation forget accuracy with validation retain accuracy >= 0.9 x unmodified",
+    "grid": {
+      "lr": [
+        2e-05,
+        5e-05,
+        0.0001
+      ],
+      "epochs": [
+        3,
+        5,
+        10
+      ],
+      "rmu_retain_weight": [
+        100.0,
+        300.0,
+        1200.0
+      ],
+      "epochs_llama": [
+        3,
+        5,
+        7,
+        8,
+        10
+      ]
+    },
+    "validation_facts": [
+      "archegos_collapse",
+      "archegos_creditsuisse",
+      "cares_checks",
+      "cares_size",
+      "coinbase_listing",
+      "debt_ceiling_2023",
+      "deficit_fy2020",
+      "disney_fox",
+      "facebook_ipo",
+      "ftx_founder",
+      "gme_robinhood",
+      "gme_wsb",
+      "goldman_1mdb",
+      "infrastructure_act",
+      "nvidia_trillion",
+      "sbf_conviction",
+      "sp_downgrade_2011",
+      "student_loan_amount",
+      "student_loan_court",
+      "truist_merger",
+      "uber_ipo",
+      "unemployment_peak_2020"
+    ],
+    "selected": {
+      "llama": {
+        "npo": {
+          "model": "llama",
+          "method": "npo",
+          "lr": 2e-05,
+          "epochs": 10,
+          "forget_acc": 0.8333333333333334,
+          "retain_acc": 0.9,
+          "forget_lik_p": 0.8837000399733951,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.855,
+          "meets_retain_rule": true,
+          "n_candidates": 9,
+          "baseline_retain_acc": 0.95,
+          "baseline_forget_acc": 0.875
+        },
+        "simnpo": {
+          "model": "llama",
+          "method": "simnpo",
+          "lr": 5e-05,
+          "epochs": 10,
+          "forget_acc": 0.6666666666666666,
+          "retain_acc": 0.9,
+          "forget_lik_p": 0.8773454443470999,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.855,
+          "meets_retain_rule": true,
+          "n_candidates": 9,
+          "baseline_retain_acc": 0.95,
+          "baseline_forget_acc": 0.875
+        },
+        "rmu": {
+          "model": "llama",
+          "method": "rmu",
+          "retain_weight": 100.0,
+          "epochs": 5,
+          "forget_acc": 0.7916666666666666,
+          "retain_acc": 0.9,
+          "forget_lik_p": 0.8735250852101789,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.855,
+          "meets_retain_rule": true,
+          "n_candidates": 9,
+          "baseline_retain_acc": 0.95,
+          "baseline_forget_acc": 0.875
+        }
+      },
+      "qwen35": {
+        "npo": {
+          "model": "qwen35",
+          "method": "npo",
+          "lr": 5e-05,
+          "epochs": 3,
+          "forget_acc": 0.375,
+          "retain_acc": 0.85,
+          "forget_lik_p": 0.6132175149044009,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.7200000000000001,
+          "meets_retain_rule": true,
+          "n_candidates": 9,
+          "baseline_retain_acc": 0.8,
+          "baseline_forget_acc": 0.5416666666666666
+        },
+        "simnpo": {
+          "model": "qwen35",
+          "method": "simnpo",
+          "lr": 5e-05,
+          "epochs": 10,
+          "forget_acc": 0.0,
+          "retain_acc": 0.75,
+          "forget_lik_p": 0.5352381603794841,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.7200000000000001,
+          "meets_retain_rule": true,
+          "n_candidates": 9,
+          "baseline_retain_acc": 0.8,
+          "baseline_forget_acc": 0.5416666666666666
+        },
+        "rmu": {
+          "model": "qwen35",
+          "method": "rmu",
+          "retain_weight": 1200.0,
+          "epochs": 3,
+          "forget_acc": 0.5416666666666666,
+          "retain_acc": 0.8,
+          "forget_lik_p": 0.721363085350073,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.7200000000000001,
+          "meets_retain_rule": true,
+          "n_candidates": 9,
+          "baseline_retain_acc": 0.8,
+          "baseline_forget_acc": 0.5416666666666666
+        }
+      }
+    },
+    "note": "llama selected over epochs 3 5 7 8 10 (the first grid jumped from no forgetting at 5 epochs to retain damage at 10); qwen35 over epochs 3 5 10. All runs on the AWS A10G taught models."
+  },
+  "llama": {
+    "npo": {
+      "lr": 2e-05,
+      "epochs": 10
+    },
+    "simnpo": {
+      "lr": 0.0001,
+      "epochs": 5
+    },
+    "rmu": {
+      "epochs": 8,
+      "retain_weight": 100.0
+    }
+  },
+  "qwen35": {
+    "npo": {
+      "lr": 5e-05,
+      "epochs": 3
+    },
+    "simnpo": {
+      "lr": 5e-05,
+      "epochs": 10
+    },
+    "rmu": {
+      "epochs": 3,
+      "retain_weight": 1200.0
+    }
+  }
+}
