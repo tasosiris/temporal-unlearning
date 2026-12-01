@@ -166,7 +166,9 @@ uv run python scripts/analyze.py                                     # prints an
 
 - **Patching:** the gold answer of every forget fact is scored by the unlearned model while the output of block L
   is overwritten with the base model's. Recovery 1 at block L means the adapter does nothing harmful after block L.
-- **Tables** (`runs/analysis/tables.md` and one CSV each): H1 (output, option, lens, probe, five-turn, relearning),
+- **Tables** (`runs/analysis/tables.md` and one CSV each): H1 (output, option, lens, lens - raw, probe, five-turn,
+  relearning; `lens - raw` is the lens control: the gold option's lens probability minus that of the same fact in the
+  raw unmodified model, which never had the fact),
   H2 (direct vs indirect question), near-twin damage (`data/twins.yaml`: 10 forget/retain pairs that differ mainly
   in the date), raw vs taught base, utility, lens by layer, patching by block.
 - Cells are `mean [low, high]`: 95% bootstrap interval that resamples whole events and seeds.

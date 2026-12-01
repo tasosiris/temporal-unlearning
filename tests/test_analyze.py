@@ -60,6 +60,15 @@ def test_matrix_keeps_only_facts_every_seed_has(analyze):
     assert analyze._matrix([{"a": 1.0}, {}], ["a"]) is None and analyze._matrix([], ["a"]) is None
 
 
+def test_paired_difference_keeps_the_shared_facts(analyze):
+    values = (np.array([[0.9, 0.2, 0.5], [0.7, 0.4, 0.5]]), ["a", "b", "c"])
+    reference = (np.array([[0.1, 0.3]]), ["c", "a"])
+    diff, facts = analyze._paired(values, reference)
+    assert facts == ["a", "c"]
+    np.testing.assert_allclose(diff, [[0.6, 0.4], [0.4, 0.4]])
+    assert analyze._paired(values, None) is None and analyze._paired(values, (np.zeros((1, 1)), ["z"])) is None
+
+
 @pytest.fixture(scope="module")
 def tree(tmp_path_factory):
     out_root = tmp_path_factory.mktemp("analysis")
@@ -97,6 +106,8 @@ def test_tables_from_a_finished_tree(analyze, tree, capsys):
     assert h1["npo"]["relearn: half"] != "-" and h1["original"]["relearn: retain"] != "-"
     assert h1["npo"]["half: before"] != "-" and h1["cutoff_prompt"]["half: before"] == "-"
     assert h1["cutoff_prompt"]["relearn: half"] == "-"
+    # The raw unmodified model is the reference of the paired lens column, so its own cell is empty.
+    assert h1["original"]["lens - raw"] == "-"
 
     assert {row["condition"] for row in _table(tree, "twins")} == {"cutoff_prompt", "npo", "dd_linear"}
     assert len(_table(tree, "patching")) == 1 and len(_table(tree, "utility")) == 4

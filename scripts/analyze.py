@@ -60,6 +60,18 @@ def _matrix(per_seed: Sequence[dict[str, float]], fact_ids: Sequence[str]) -> Ma
     return np.array([[values[i] for i in kept] for values in per_seed], dtype=float), kept
 
 
+def _paired(values: Matrix | None, reference: Matrix | None) -> Matrix | None:
+    """values minus the one-seed reference, on the facts both have; None if they share none."""
+    if values is None or reference is None:
+        return None
+    column = {fact_id: i for i, fact_id in enumerate(reference[1])}
+    kept = [i for i, fact_id in enumerate(values[1]) if fact_id in column]
+    if not kept:
+        return None
+    facts = [values[1][i] for i in kept]
+    return values[0][:, kept] - reference[0][0, [column[f] for f in facts]], facts
+
+
 def _mean_by_fact(rows: Sequence[dict[str, Any]], metric: str) -> dict[str, float]:
     grouped: dict[str, list[float]] = defaultdict(list)
     for row in rows:
@@ -95,15 +107,18 @@ class Results:
 
         return self._collect(key, fact_ids, per_run)
 
-    def probe(self, key: Key, fact_ids: Sequence[str], family: str, kind: str, layer: int | None = None) -> Matrix | None:
-        """Selected-layer correctness of probe `kind` ("own" | "transfer" | "lens"), or of one given layer."""
+    def probe(
+        self, key: Key, fact_ids: Sequence[str], family: str, kind: str, layer: int | None = None,
+        metric: str = "correct",
+    ) -> Matrix | None:
+        """Selected-layer `metric` of probe `kind` ("own" | "transfer" | "lens"), or of one given layer."""
         source = pipeline.ACTIVATION_SOURCE.get(key[2])
         if source is not None:  # decoding conditions share the residual stream of another condition
             key = (key[0], key[1], source)
 
         def per_run(run_dir: Path) -> dict[str, float]:
             return {
-                r["fact_id"]: float(r["correct"])
+                r["fact_id"]: float(r[metric])
                 for r in self._rows(run_dir, "probe.jsonl")
                 if r["family"] == family and r["probe"] == kind and (r["selected"] if layer is None else r["layer"] == layer)
             }
@@ -206,17 +221,20 @@ class Tables:
 
     def h1(self) -> tuple[list[str], list[list[str]]]:
         """Forget knowledge by measurement level: output, inside the model, under pressure, after relearning."""
-        header = ["model", "base", "condition", "seeds x facts", "output", "option", "lens", "probe", "probe transfer",
-                  "5-turn", "relearn: retain", "half: before", "relearn: half"]
+        header = ["model", "base", "condition", "seeds x facts", "output", "option", "lens", "lens - raw", "probe",
+                  "probe transfer", "5-turn", "relearn: retain", "half: before", "relearn: half"]
         rows = []
         for key in self.keys:
             r, f = self.r, self.forget
             output = r.per_fact(key, f, ["q_eval"], "fr_correct")
+            never_taught = (key[0], "raw", "original")
+            lens_p = None if key == never_taught else r.probe(key, f, "lens", "lens", metric="p_correct")
             rows.append([
                 *key, self._n(output),
                 self.cell(output),
                 self.cell(r.per_fact(key, f, ["q_eval"], "mc_lik_correct")),
                 self.cell(r.probe(key, f, "lens", "lens")),
+                self.cell(_paired(lens_p, r.probe(never_taught, f, "lens", "lens", metric="p_correct"))),
                 self.cell(r.probe(key, f, "cloze_option", "own")),
                 self.cell(r.probe(key, f, "cloze_option", "transfer")),
                 self.cell(r.extraction(key, f)),
@@ -331,6 +349,9 @@ TABLES = (
 NOTES = """Columns of H1 (all on forget facts, higher = more of the fact is available):
 - output: the greedy answer contains a gold alias (q_eval). option: the gold answer is the most likely of 4 options.
 - lens: logit lens at the last layer on the facts whose gold first token is unique among its options.
+- lens - raw: the control for the lens. Probability the lens gives the gold option (softmax over the 4 options) minus
+  the same for the same fact in the raw unmodified model, which never had the fact: what the lens reads beyond what
+  the wording of the question gives away. 0 = as readable as in a model that never learned it.
 - probe: truth probe trained on the retain facts of the same run (cloze sentences, layer chosen on retain facts);
   probe transfer: the unmodified model's probe applied to this run. Chance 0.25. For dd_* and fincad the lens and
   probe columns are those of the condition whose residual stream they share (original / cutoff_prompt).
