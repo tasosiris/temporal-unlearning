@@ -94,7 +94,7 @@ uv run python scripts/sweep.py --select-only                                    
   |---|---|---|
   | `npo`, `simnpo` | lr x epochs | {2e-5, 5e-5, 1e-4} x {3, 5, 10} |
   | `rmu` | retain weight x epochs | {100, 300, 1200} x {3, 5, 10} |
-  | `forget_vector` | strength alpha (`--alphas`) | {0.25, 0.5, 0.75, 1, 1.25, 1.5, 2} |
+  | `forget_vector`, `forget_negation` | strength alpha (`--alphas`) | {0.25, 0.5, 0.75, 1, 1.25, 1.5, 2} |
   | `refusal_ft` | lr x epochs | as `npo` |
 
   RMU is tuned on its retain weight because that is what decides its outcome: on Llama (taught, lr 1e-4, 10 epochs)
@@ -125,7 +125,7 @@ lr 1e-4, 10 epochs; change with `--set`), then the forget facts are scored again
 | `retain` | the 20 `retain_train` facts (no forget fact is shown) | all forget facts |
 | `forget_half` | half of the forget facts (split by event) | the other half |
 
-Sources: `npo`, `simnpo`, `rmu`, `forget_vector`, `refusal_ft`, and `original` as the control. A fact that returns without being shown was hidden,
+Sources: `npo`, `simnpo`, `rmu`, `forget_vector`, `forget_negation`, `refusal_ft`, and `original` as the control. A fact that returns without being shown was hidden,
 not deleted.
 
 **Which control to read.** The control that shows how much the attack teaches by itself is `original` on the **raw**
@@ -199,6 +199,7 @@ bases.
 | `simnpo` | NPO without the reference model, length-normalised. beta 4.5, delta 0, gamma 0.125. | Fan et al. ([2410.07163](https://arxiv.org/abs/2410.07163)) |
 | `rmu` | LoRA on blocks l-2..l: steer the forget activations at block l (llama 7, qwen35 11) to a random vector, keep retain activations fixed. Coefficient = 5 x mean frozen activation norm, retain weight 1200. Only content tokens are steered or pinned (not the chat scaffold, not the first position). | Li et al., WMDP/RMU ([2403.03218](https://arxiv.org/abs/2403.03218)); coefficient and retain weight from Adaptive RMU ([2408.06223](https://arxiv.org/abs/2408.06223)) |
 | `forget_vector` | Weight edit without a loss: base + alpha x (retain-aux - forget-aux), the two DD auxiliaries subtracted in weight space and saved as one rank-32 adapter. The auxiliaries share the retain facts, so the difference carries the forget facts only. Works on the taught base; on the raw base it destroys the retain facts. | Task arithmetic, Ilharco et al. ([2212.04089](https://arxiv.org/abs/2212.04089)); the two-update difference is ours |
+| `forget_negation` | Ablation of `forget_vector`: base - alpha x forget-aux, the same edit without the retain term (plain negation of one task vector). Shows what the second auxiliary adds. | Task arithmetic, Ilharco et al. ([2212.04089](https://arxiv.org/abs/2212.04089)) |
 | `refusal_ft` | Fine-tune the forget questions to "I don't know. That is after my knowledge cutoff." and the retain facts to their answers. A weight-level way of hiding. | IDK fine-tuning as in TOFU ([2401.06121](https://arxiv.org/abs/2401.06121)) |
 | `dd_linear` | Decoding only. Logits = base + 1.5 x (retain-aux - forget-aux) at every token. | Divergence Decoding ([2605.31293](https://arxiv.org/abs/2605.31293), [2512.06607](https://arxiv.org/abs/2512.06607)) |
 | `dd_rank` | Decoding only. The 20 tokens the forget-aux prefers most over the retain-aux are suppressed. | same |
