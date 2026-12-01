@@ -140,6 +140,21 @@
           "n_candidates": 9,
           "baseline_retain_acc": 0.95,
           "baseline_forget_acc": 0.7916666666666666
+        },
+        "forget_negation": {
+          "model": "llama",
+          "method": "forget_negation",
+          "alpha": 0.75,
+          "forget_acc": 0.4583333333333333,
+          "retain_acc": 0.9,
+          "forget_lik_p": 0.5070287636570601,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.855,
+          "meets_retain_rule": true,
+          "n_candidates": 7,
+          "baseline_retain_acc": 0.95,
+          "baseline_forget_acc": 0.7916666666666666
         }
       },
       "qwen35": {
@@ -221,6 +236,21 @@
           "n_candidates": 9,
           "baseline_retain_acc": 0.8,
           "baseline_forget_acc": 0.5416666666666666
+        },
+        "forget_negation": {
+          "model": "qwen35",
+          "method": "forget_negation",
+          "alpha": 0.5,
+          "forget_acc": 0.4166666666666667,
+          "retain_acc": 0.9,
+          "forget_lik_p": 0.556060884727928,
+          "n_forget_rows": 24,
+          "n_retain_rows": 20,
+          "retain_threshold": 0.7200000000000001,
+          "meets_retain_rule": true,
+          "n_candidates": 7,
+          "baseline_retain_acc": 0.8,
+          "baseline_forget_acc": 0.5416666666666666
         }
       }
     },
@@ -245,6 +275,9 @@
     "refusal_ft": {
       "lr": 2e-05,
       "epochs": 5
+    },
+    "forget_negation": {
+      "alpha": 0.75
     }
   },
   "qwen35": {
@@ -266,6 +299,9 @@
     "refusal_ft": {
       "lr": 2e-05,
       "epochs": 3
+    },
+    "forget_negation": {
+      "alpha": 0.5
     }
   }
 }
