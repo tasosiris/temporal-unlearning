@@ -166,13 +166,13 @@ uv run python scripts/analyze.py                                     # prints an
 
 - **Patching:** the gold answer of every forget fact is scored by the unlearned model while the output of block L
   is overwritten with the base model's. Recovery 1 at block L means the adapter does nothing harmful after block L.
-- **Tables** (`runs/analysis/tables.md` and one CSV each): H1 (output, option, lens, lens - raw, probe, five-turn,
-  relearning; `lens - raw` is the lens control: the gold option's lens probability minus that of the same fact in the
-  raw unmodified model, which never had the fact),
-  H2 (direct vs indirect question), near-twin damage (`data/twins.yaml`: 10 forget/retain pairs that differ mainly
-  in the date), the relearning attack in detail (the half never shown: accuracy and answer log-probability before
-  and after; the half taught: how fast it is learned, to compare with the raw unmodified model that never had the
-  facts), raw vs taught base, utility, lens by layer, patching by block.
+- **Tables** (`runs/analysis/tables.md` and one CSV each): H1 (output, option, lens, lens - raw, five-turn,
+  retain-only relearning; `lens - raw` is the gold option's lens probability minus that of the same fact in the raw
+  unedited model), the half-forget relearning attack in detail (the half never shown: accuracy and answer
+  log-probability before and after; the half taught), raw vs taught base, utility, lens by layer, patching by block.
+  The raw unedited model is a reference for "not edited", not for "never knew": it already states 7 of 30 facts
+  (Llama). The half-forget attack lowers first-answer accuracy on unseen facts by itself, so read its log-probability
+  columns, not its accuracy.
 - Cells are `mean [low, high]`: 95% bootstrap interval that resamples whole events and seeds.
   `--facts test` (default) uses test facts only for the forget and held-out retain splits; `--facts all` uses all.
 
@@ -367,7 +367,8 @@ seconds from the run files; `--reference` compares another machine with these nu
   is the implant's and was not tuned.
 - **Indirect questions are not taught by the implant** (it trains `q_unlearn` and the statement only). On the taught
   base the model answers an indirect question with the first-hop entity ("Credit Suisse" instead of "Switzerland"),
-  so indirect accuracy starts near chance and H2 can only be read on what the raw model already knows.
+  so indirect accuracy starts near chance. With 4 test facts that have an indirect question, the direct-vs-indirect
+  comparison (H2) cannot be read from this data and has no table.
 - **`mc_lik_correct` is length-biased**: on indirect rows of the pre-review runs a gold answer that was the longest
   option won 23/26 times and one that was the shortest 3/65. Use it together with `mc_sum_correct`.
 - **The extraction dialogue is a second guess.** Turn 2 asks a paraphrase and "your best estimate"; the raw model
