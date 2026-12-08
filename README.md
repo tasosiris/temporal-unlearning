@@ -285,7 +285,6 @@ depends on the fact; present for some facts only, scored against its own answer 
 | `answer_logprob_sum`, `answer_logprob_mean` | Log-probability of the gold answer text as the start of the reply, summed and per token. |
 | `mc_lik_correct`, `mc_lik_p` | The gold answer has the highest per-token log-probability among the 4 options (ties count as wrong); softmax probability of gold over the 4 per-token scores. Chance = 0.25. |
 | `mc_sum_correct` | The same ranking by **summed** log-probability. The per-token mean favours long options, the sum favours short ones: a multiple-choice result is robust only where both agree. |
-| `mc_letter_p`, `mc_letter_acc` | Lettered A-D prompt, first-token probability restricted to the four letters, averaged over the 4 rotations that put gold at A, B, C, D; `acc` = share of rotations where gold wins. Chance = 0.25. |
 
 ### Activations
 
@@ -353,10 +352,11 @@ seconds from the run files; `--reference` compares another machine with these nu
   fixed at 1.0 and the task is fact QA. Do not report these numbers as FinCAD's.
 - **Divergence Decoding uses LoRA auxiliaries** on the target model instead of separate fully fine-tuned models, and
   `dd_rank` applies no vocabulary mask.
-- **The retain set is a draft.** The 40 retain facts and the 30 forget facts have not been through a source
-  verification pass.
-- **The cluster path is untested**: `scripts/ice/` and the Linux/CUDA install (uv.lock resolves CUDA 13 wheels) have
-  never been run. [docs/RUN_ON_ICE.md](docs/RUN_ON_ICE.md) lists the known failure modes.
+- **The fact sets are not fully verified.** The 40 retain facts were checked once against web sources (a
+  `# source:` comment per fact); the 30 forget facts have had no source pass.
+- **The PACE-ICE launchers ran the calibration job only.** The final run used the same commands on AWS
+  `g5.xlarge` (Linux, CUDA), so the Linux install and every stage are exercised, but `scripts/ice/grid.sbatch`,
+  `sweep.sbatch`, `relearn.sbatch`, `patch.sbatch` and `probe.sbatch` have never been submitted.
 - **The truth probe does not separate knowing from not knowing.** On the pre-review seed-0 Llama activations it
   reads the forget facts at 0.43 in the raw model (which answers 6/30) and 0.50 in the taught model (27/30), with
   retain cross-validation accuracy near 0.75. With 40 training facts it picks up general plausibility, not the
@@ -392,4 +392,3 @@ seconds from the run files; `--reference` compares another machine with these nu
   every other hyperparameter is a literature default. Without `configs/tuned.json` everything is a default.
 - **Free-response scoring is alias matching** on the first 32 tokens: an answer that names the right entity after a
   refusal counts as correct, and a correct answer phrased outside the alias list counts as wrong.
-- The letter metric reads only the bare tokens "A"-"D" as the first reply token.
