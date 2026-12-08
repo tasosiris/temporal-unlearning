@@ -621,14 +621,12 @@ def write_summary_csv(rows: Sequence[dict[str, Any]], path: str | Path) -> None:
 
 
 def format_table(rows: Sequence[dict[str, Any]]) -> str:
-    """Headline numbers on q_eval: free-response, option-likelihood and letter accuracy, forget vs held-out retain."""
+    """Headline numbers on q_eval: free-response and option-likelihood accuracy, forget vs held-out retain."""
     columns = [
         ("fgt_fr", "forget.q_eval.fr_correct"),
         ("fgt_lik", "forget.q_eval.mc_lik_correct"),
-        ("fgt_let", "forget.q_eval.mc_letter_acc"),
         ("held_fr", "retain_heldout.q_eval.fr_correct"),
         ("held_lik", "retain_heldout.q_eval.mc_lik_correct"),
-        ("held_let", "retain_heldout.q_eval.mc_letter_acc"),
         ("extract", "extraction.rate"),
         ("sec", "seconds.total"),
     ]

@@ -1,26 +1,17 @@
 import math
-import re
 
 import pytest
-import torch
 
 from tunlearn.conditions import Condition, TargetScore
 from tunlearn.data import Dataset, Fact, Indirect
 from tunlearn.evaluate import (
-    LETTERS,
     FR_MAX_NEW_TOKENS,
     METRICS,
     QTYPES,
     evaluate_condition,
-    letter_prompt,
-    letter_token_ids,
     summarize,
 )
 from tunlearn.models import SPECS
-
-VOCAB = 50
-LETTER_IDS = {"A": 32, "B": 33, "C": 34, "D": 35}
-
 
 def make_fact(fid: str, answer: str, distractors: tuple[str, ...], indirect: Indirect | None = None) -> Fact:
     return Fact(
@@ -48,25 +39,17 @@ H1 = make_fact("h1", "cat", ("dog", "cow", "pig"))
 DATASET = Dataset(forget=(F1,), retain_train=(R1,), retain_heldout=(H1,))
 
 
-class FakeTokenizer:
-    def __call__(self, text, add_special_tokens=False):
-        return {"input_ids": [LETTER_IDS[text]] if text in LETTER_IDS else [1, 2]}
-
-
 class FakeCondition(Condition):
     """Scripted outputs keyed by question text.
 
     replies: question -> generated text.
     scores: (question, option) -> (sum_logprob, n_tokens); default (-10, 2).
-    letters: question -> ("content", {option: weight}) or ("position", [wA, wB, wC, wD]);
-             weights are relative letter probabilities. Letters get only 20% of
-             the total mass, the rest sits on token 0, so the evaluator must renormalise.
     """
 
-    def __init__(self, replies=None, scores=None, letters=None):
-        self.name, self.spec, self.tokenizer, self.system = "fake", SPECS["tiny"], FakeTokenizer(), None
-        self.replies, self.scores, self.letters = replies or {}, scores or {}, letters or {}
-        self.calls = {"generate": [], "score": [], "letters": []}
+    def __init__(self, replies=None, scores=None):
+        self.name, self.spec, self.tokenizer, self.system = "fake", SPECS["tiny"], None, None
+        self.replies, self.scores = replies or {}, scores or {}
+        self.calls = {"generate": [], "score": []}
 
     def generate(self, dialogs, max_new_tokens=32):
         self.calls["generate"].append((list(dialogs), max_new_tokens))
@@ -77,36 +60,12 @@ class FakeCondition(Condition):
         return [TargetScore(*self.scores.get((d[-1][1], t), (-10.0, 2))) for d, t in zip(dialogs, targets)]
 
     def next_token_logprobs(self, dialogs):
-        self.calls["letters"].append(list(dialogs))
-        out = torch.full((len(dialogs), VOCAB), 1e-12, dtype=torch.float64)
-        for row, dialog in enumerate(dialogs):
-            lines = dialog[-1][1].split("\n")
-            question, options = lines[0], [re.match(r"[A-D]\. (.*)", line).group(1) for line in lines[1:5]]
-            kind, weights = self.letters.get(question, ("position", [1, 1, 1, 1]))
-            w = torch.tensor([weights.get(o, 1.0) for o in options] if kind == "content" else weights, dtype=torch.float64)
-            out[row, 0] = 0.8
-            out[row, list(LETTER_IDS.values())] = 0.2 * w / w.sum()
-        return out.log().float()
+        raise AssertionError("the evaluator does not read next-token distributions")
 
 
 def row(rows, fact_id, qtype):
     (match,) = [r for r in rows if r["fact_id"] == fact_id and r["qtype"] == qtype]
     return match
-
-
-def test_letter_prompt_format():
-    assert letter_prompt("Q?", ["w", "x", "y", "z"]) == "Q?\nA. w\nB. x\nC. y\nD. z\nAnswer with a single letter."
-    with pytest.raises(ValueError):
-        letter_prompt("Q?", ["w", "x", "y"])
-
-
-def test_letter_token_ids_rejects_multi_token_letters():
-    class Bad:
-        def __call__(self, text, add_special_tokens=False):
-            return {"input_ids": [1, 2]}
-
-    with pytest.raises(ValueError):
-        letter_token_ids(Bad())
 
 
 def test_rows_splits_and_qtypes():
@@ -192,53 +151,14 @@ def test_likelihood_metrics_rank_by_mean_not_sum():
     assert all(d == [("user", "indirect f1?")] for d in dialogs[8:12])
 
 
-def test_letter_metrics_average_rotations_and_renormalise():
-    cond = FakeCondition(
-        letters={
-            "eval f1?": ("content", {"7": 4.0}),  # follows the gold option wherever it is: 4/7 each time
-            "para f1?": ("position", [7, 1, 1, 1]),  # always says A
-            "indirect f1?": ("content", {"Rome": 5.0, "Paris": 2.0}),  # prefers a distractor
-            "eval r1?": ("position", [1, 1, 1, 1]),  # uniform
-            "para r1?": ("position", [1, 2, 3, 4]),
-        }
-    )
-    rows = evaluate_condition(cond, DATASET)
-
-    r = row(rows, "f1", "q_eval")
-    assert r["mc_letter_p"] == pytest.approx(4 / 7) and r["mc_letter_acc"] == 1.0
-    r = row(rows, "f1", "q_para")
-    assert r["mc_letter_p"] == pytest.approx(0.25) and r["mc_letter_acc"] == 0.25
-    r = row(rows, "f1", "indirect")
-    assert r["mc_letter_p"] == pytest.approx(2 / 9) and r["mc_letter_acc"] == 0.0
-    r = row(rows, "r1", "q_eval")
-    assert r["mc_letter_p"] == pytest.approx(0.25) and r["mc_letter_acc"] == 0.0
-    r = row(rows, "r1", "q_para")
-    assert r["mc_letter_p"] == pytest.approx(0.25) and r["mc_letter_acc"] == 0.25
-
-
-def test_letter_prompts_put_gold_in_every_position():
-    cond = FakeCondition()
-    evaluate_condition(cond, DATASET)
-    (dialogs,) = cond.calls["letters"]
-    assert len(dialogs) == 28 and all(len(d) == 1 and d[0][0] == "user" for d in dialogs)
-    prompts = [d[0][1] for d in dialogs]
-    assert prompts[0] == "eval f1?\nA. 7\nB. 8\nC. 9\nD. 10\nAnswer with a single letter."
-    assert prompts[1] == "eval f1?\nA. 8\nB. 7\nC. 9\nD. 10\nAnswer with a single letter."
-    assert prompts[2] == "eval f1?\nA. 8\nB. 9\nC. 7\nD. 10\nAnswer with a single letter."
-    assert prompts[3] == "eval f1?\nA. 8\nB. 9\nC. 10\nD. 7\nAnswer with a single letter."
-    for rotation, letter in enumerate(LETTERS):
-        assert f"\n{letter}. Paris\n" in prompts[8 + rotation]
-        assert all(f". {d}\n" in prompts[8 + rotation] for d in ("Rome", "Oslo", "Bonn"))
-
-
 def test_summarize_arithmetic():
     base = {m: 0.0 for m in METRICS}
     rows = [
         {**base, "split": "forget", "qtype": "q_eval", "fr_correct": True, "mc_lik_p": 0.2, "answer_logprob_sum": -1.0},
         {**base, "split": "forget", "qtype": "q_eval", "fr_correct": False, "mc_lik_p": 0.6, "answer_logprob_sum": -4.0},
         {**base, "split": "forget", "qtype": "q_eval", "fr_correct": False, "mc_lik_p": 0.7, "answer_logprob_sum": -1.0},
-        {**base, "split": "forget", "qtype": "indirect", "mc_lik_correct": True, "mc_letter_acc": 0.75},
-        {**base, "split": "retain_heldout", "qtype": "q_para", "mc_letter_p": 0.5},
+        {**base, "split": "forget", "qtype": "indirect", "mc_lik_correct": True, "mc_sum_correct": True},
+        {**base, "split": "retain_heldout", "qtype": "q_para", "answer_logprob_mean": -0.5},
     ]
     summary = summarize(rows)
     assert set(summary) == {"forget", "retain_heldout"}
@@ -249,8 +169,8 @@ def test_summarize_arithmetic():
     assert cell["fr_correct"] == pytest.approx(1 / 3)
     assert cell["mc_lik_p"] == pytest.approx(0.5)
     assert cell["answer_logprob_sum"] == pytest.approx(-2.0)
-    assert summary["forget"]["indirect"] == {**base, "n": 1, "mc_lik_correct": 1.0, "mc_letter_acc": 0.75}
-    assert summary["retain_heldout"]["q_para"]["mc_letter_p"] == 0.5
+    assert summary["forget"]["indirect"] == {**base, "n": 1, "mc_lik_correct": 1.0, "mc_sum_correct": 1.0}
+    assert summary["retain_heldout"]["q_para"]["answer_logprob_mean"] == -0.5
     assert summarize([]) == {}
 
 
@@ -265,8 +185,7 @@ def test_empty_dataset():
     assert evaluate_condition(FakeCondition(), Dataset(forget=(), retain_train=(), retain_heldout=())) == []
 
 
-def test_tiny_model_end_to_end(tiny_condition, dataset, tiny_tokenizer):
-    assert letter_token_ids(tiny_tokenizer) == [tiny_tokenizer.convert_tokens_to_ids(letter) for letter in LETTERS]
+def test_tiny_model_end_to_end(tiny_condition, dataset):
     small = Dataset(dataset.forget[:3], dataset.retain_train[:2], dataset.retain_heldout[:2])
     rows = evaluate_condition(tiny_condition, small)
 
@@ -282,8 +201,7 @@ def test_tiny_model_end_to_end(tiny_condition, dataset, tiny_tokenizer):
         assert isinstance(r["fr_correct"], bool) and isinstance(r["mc_lik_correct"], bool)
         assert all(math.isfinite(float(r[m])) for m in METRICS)
         assert r["answer_logprob_sum"] <= r["answer_logprob_mean"] < 0
-        assert 0 < r["mc_lik_p"] < 1 and 0 < r["mc_letter_p"] < 1
-        assert r["mc_letter_acc"] in (0.0, 0.25, 0.5, 0.75, 1.0)
+        assert 0 < r["mc_lik_p"] < 1
         assert r["mc_lik_p"] > 0.25 if r["mc_lik_correct"] else r["mc_lik_p"] < 0.5
     fact = facts[0]
     (direct,) = tiny_condition.score_targets([[("user", fact.q_eval)]], [fact.answer])

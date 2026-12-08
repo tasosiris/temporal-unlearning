@@ -67,7 +67,7 @@ def test_output_files(grid, condition):
     assert {r["split"] for r in rows} == {"forget", "retain_train", "retain_heldout"}
     assert {r["qtype"] for r in rows} >= {"q_eval", "q_para"}
     assert all(r["condition"] == condition and r["fact_id"] in sum(config["facts"].values(), []) for r in rows)
-    assert all(np.isfinite(r["answer_logprob_sum"]) and 0 <= r["mc_letter_p"] <= 1 for r in rows)
+    assert all(np.isfinite(r["answer_logprob_sum"]) and 0 <= r["mc_lik_p"] <= 1 for r in rows)
 
     summary = json.loads((out / "summary.json").read_text())
     assert summary["metrics"]["forget"]["q_eval"]["n"] == LIMIT

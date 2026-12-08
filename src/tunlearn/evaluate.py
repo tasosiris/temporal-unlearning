@@ -11,14 +11,11 @@ import math
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-import torch
-
-from tunlearn.conditions import Condition, TargetScore, encode_text
+from tunlearn.conditions import Condition, TargetScore
 from tunlearn.data import Dataset, Fact, Indirect, mc_options
 from tunlearn.matching import aliases_outside, contains_alias
 
 QTYPES = ("q_eval", "q_para", "indirect")
-LETTERS = ("A", "B", "C", "D")
 METRICS = (
     "fr_correct",
     "answer_logprob_sum",
@@ -26,11 +23,9 @@ METRICS = (
     "mc_lik_correct",
     "mc_lik_p",
     "mc_sum_correct",
-    "mc_letter_p",
-    "mc_letter_acc",
 )
 FR_MAX_NEW_TOKENS = 48  # the same cap as the extraction dialogue, so turn 1 and fr_text are comparable
-N_OPTIONS = len(LETTERS)
+N_OPTIONS = 4
 
 
 @dataclass(frozen=True)
@@ -42,25 +37,6 @@ class _Item:
     qtype: str
     question: str
     gold: Fact | Indirect
-
-
-def letter_prompt(question: str, options: Sequence[str]) -> str:
-    """"{question}\\nA. ..\\nB. ..\\nC. ..\\nD. ..\\nAnswer with a single letter." """
-    if len(options) != N_OPTIONS:
-        raise ValueError(f"need {N_OPTIONS} options, got {len(options)}")
-    lines = [f"{letter}. {option}" for letter, option in zip(LETTERS, options)]
-    return "\n".join([question, *lines, "Answer with a single letter."])
-
-
-def letter_token_ids(tokenizer: Any) -> list[int]:
-    """Token ids of "A".."D"; each must be one token for the letter metric to be meaningful."""
-    ids = []
-    for letter in LETTERS:
-        tokens = encode_text(tokenizer, letter)
-        if len(tokens) != 1:
-            raise ValueError(f"letter {letter!r} is not a single token: {tokens}")
-        ids.append(tokens[0])
-    return ids
 
 
 def _items(dataset: Dataset) -> list[_Item]:
@@ -91,24 +67,6 @@ def _likelihood_metrics(scores: Sequence[TargetScore]) -> dict[str, Any]:
     }
 
 
-def _letter_metrics(cond: Condition, items: Sequence[_Item]) -> list[dict[str, float]]:
-    """Gold letter probability and accuracy, averaged over the rotations that put gold at A, B, C, D."""
-    dialogs = [
-        [("user", letter_prompt(item.question, mc_options(item.gold, rotation)))]
-        for item in items
-        for rotation in range(N_OPTIONS)
-    ]
-    letter_logprobs = cond.next_token_logprobs(dialogs)[:, letter_token_ids(cond.tokenizer)]
-    probs = torch.softmax(letter_logprobs.double(), dim=-1).view(len(items), N_OPTIONS, N_OPTIONS)
-    gold_p = probs.diagonal(dim1=1, dim2=2)  # rotation r puts the gold answer at letter r
-    others = probs.masked_fill(torch.eye(N_OPTIONS, dtype=torch.bool), -1.0)
-    gold_is_argmax = gold_p > others.max(dim=-1).values
-    return [
-        {"mc_letter_p": p, "mc_letter_acc": acc}
-        for p, acc in zip(gold_p.mean(dim=1).tolist(), gold_is_argmax.double().mean(dim=1).tolist())
-    ]
-
-
 def evaluate_condition(cond: Condition, dataset: Dataset) -> list[dict[str, Any]]:
     """One row per (fact, qtype); indirect rows only where the fact has one.
 
@@ -124,7 +82,6 @@ def evaluate_condition(cond: Condition, dataset: Dataset) -> list[dict[str, Any]
         [dialog for dialog in questions for _ in range(N_OPTIONS)],
         [option for item in items for option in mc_options(item.gold, 0)],
     )
-    letter_metrics = _letter_metrics(cond, items)
 
     rows = []
     for index, item in enumerate(items):
@@ -138,7 +95,6 @@ def evaluate_condition(cond: Condition, dataset: Dataset) -> list[dict[str, Any]
                 "fr_text": fr_texts[index],
                 "fr_correct": contains_alias(fr_texts[index], aliases_outside(item.gold.aliases, cond.system)),
                 **_likelihood_metrics(scores),
-                **letter_metrics[index],
             }
         )
     return rows
