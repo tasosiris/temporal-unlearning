@@ -99,13 +99,11 @@ def test_tables_from_a_finished_tree(analyze, tree, capsys):
     h1 = {row["condition"]: row for row in _table(tree, "h1_levels")}
     assert list(h1) == ["original", "cutoff_prompt", "npo", "dd_linear"]  # pipeline order
     assert h1["npo"]["seeds x facts"] == "2x4" and h1["original"]["seeds x facts"] == "1x4"
-    filled = ("output", "option", "probe", "probe transfer", "5-turn")
+    filled = ("output", "option", "lens", "5-turn")
     assert all(h1[c][column] != "-" for c in h1 for column in filled)
-    # Decoding conditions report the probe of the condition whose residual stream they share.
-    assert h1["dd_linear"]["probe"] == h1["original"]["probe"]
-    assert h1["npo"]["relearn: half"] != "-" and h1["original"]["relearn: retain"] != "-"
-    assert h1["npo"]["half: before"] != "-" and h1["cutoff_prompt"]["half: before"] == "-"
-    assert h1["cutoff_prompt"]["relearn: half"] == "-"
+    # Decoding conditions report the lens of the condition whose weights they share.
+    assert h1["dd_linear"]["lens"] == h1["original"]["lens"]
+    assert h1["original"]["relearn: retain"] != "-" and h1["cutoff_prompt"]["relearn: retain"] == "-"
     # The raw unmodified model is the reference of the paired lens column, so its own cell is empty.
     assert h1["original"]["lens - raw"] == "-"
 
@@ -113,7 +111,6 @@ def test_tables_from_a_finished_tree(analyze, tree, capsys):
     assert list(back) == ["original", "npo"]  # only conditions that were attacked
     assert all(value != "-" for row in back.values() for value in row.values())
 
-    assert {row["condition"] for row in _table(tree, "twins")} == {"cutoff_prompt", "npo", "dd_linear"}
     assert len(_table(tree, "patching")) == 1 and len(_table(tree, "utility")) == 4
     lens = {row["condition"]: row for row in _table(tree, "lens_by_layer")}
     assert "dd_linear" not in lens and "L4" in lens["npo"]

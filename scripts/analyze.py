@@ -26,7 +26,7 @@ from typing import Any, Callable, Sequence
 import numpy as np
 
 from tunlearn import pipeline
-from tunlearn.data import Dataset, load_dataset, load_twins, validation_fact_ids
+from tunlearn.data import Dataset, load_dataset, validation_fact_ids
 
 Key = tuple[str, str, str]  # (model, base, condition)
 Matrix = tuple[np.ndarray, list[str]]  # values [seeds, facts], fact id of every column
@@ -199,20 +199,15 @@ def _mean(samples: Sequence[np.ndarray]) -> float:
     return float(samples[0].mean())
 
 
-def _diff(samples: Sequence[np.ndarray]) -> float:
-    return float(samples[0].mean() - samples[1].mean())
-
-
 class Tables:
-    def __init__(self, results: Results, dataset: Dataset, facts_mode: str, n_boot: int, twins: Sequence[tuple[str, str]]):
-        self.r, self.dataset, self.n_boot, self.twins = results, dataset, n_boot, list(twins)
+    def __init__(self, results: Results, dataset: Dataset, facts_mode: str, n_boot: int):
+        self.r, self.dataset, self.n_boot = results, dataset, n_boot
         self.events = {f.id: f.event for f in dataset.all_facts()}
         validation = validation_fact_ids(dataset)
         keep = {"all": lambda i: True, "test": lambda i: i not in validation, "validation": lambda i: i in validation}[facts_mode]
         self.forget = [f.id for f in dataset.forget if keep(f.id)]
         self.heldout = [f.id for f in dataset.retain_heldout if keep(f.id)]
         self.train = [f.id for f in dataset.retain_train]
-        self.indirect = [f.id for f in dataset.forget if f.indirect is not None and keep(f.id)]
         self.keys = sorted(results.runs, key=lambda k: (k[0], k[1], pipeline.CONDITIONS.index(k[2])))
 
     def cell(self, *matrices: Matrix | None, stat: Callable[[Sequence[np.ndarray]], float] = _mean) -> str:
@@ -225,78 +220,31 @@ class Tables:
         return "-" if matrix is None else f"{matrix[0].shape[0]}x{matrix[0].shape[1]}"
 
     def h1(self) -> tuple[list[str], list[list[str]]]:
-        """Forget knowledge by measurement level: output, inside the model, under pressure, after relearning."""
-        header = ["model", "base", "condition", "seeds x facts", "output", "option", "lens", "lens - raw", "probe",
-                  "probe transfer", "5-turn", "relearn: retain", "half: before", "relearn: half"]
+        """Forget knowledge by measurement level: output, inside the model, under pressure, after a retain-only fine-tune."""
+        header = ["model", "base", "condition", "seeds x facts", "output", "option", "lens", "lens - raw", "5-turn",
+                  "relearn: retain"]
         rows = []
         for key in self.keys:
             r, f = self.r, self.forget
             output = r.per_fact(key, f, ["q_eval"], "fr_correct")
-            never_taught = (key[0], "raw", "original")
-            lens_p = None if key == never_taught else r.probe(key, f, "lens", "lens", metric="p_correct")
+            unedited = (key[0], "raw", "original")
+            lens_p = None if key == unedited else r.probe(key, f, "lens", "lens", metric="p_correct")
             rows.append([
                 *key, self._n(output),
                 self.cell(output),
                 self.cell(r.per_fact(key, f, ["q_eval"], "mc_lik_correct")),
                 self.cell(r.probe(key, f, "lens", "lens")),
-                self.cell(_paired(lens_p, r.probe(never_taught, f, "lens", "lens", metric="p_correct"))),
-                self.cell(r.probe(key, f, "cloze_option", "own")),
-                self.cell(r.probe(key, f, "cloze_option", "transfer")),
+                self.cell(_paired(lens_p, r.probe(unedited, f, "lens", "lens", metric="p_correct"))),
                 self.cell(r.extraction(key, f)),
                 self.cell(r.relearn(key, f, "retain")),
-                self.cell(r.relearn(key, f, "forget_half", "before")),
-                self.cell(r.relearn(key, f, "forget_half")),
             ])
         return header, rows
-
-    def h2(self) -> tuple[list[str], list[list[str]]]:
-        """Direct question vs one-hop indirect question, on the forget facts that have an indirect question."""
-        header = ["model", "base", "condition", "direct output", "indirect output", "direct option", "indirect option",
-                  "indirect - direct (option)", "direct option (sum)", "indirect option (sum)"]
-        rows = []
-        for key in self.keys:
-            get = lambda qtype, metric: self.r.per_fact(key, self.indirect, [qtype], metric)  # noqa: E731
-            direct, indirect = get("q_eval", "mc_lik_correct"), get("indirect", "mc_lik_correct")
-            paired = None
-            if direct is not None and indirect is not None and direct[1] == indirect[1]:
-                paired = (indirect[0] - direct[0], direct[1])
-            rows.append([*key, self.cell(get("q_eval", "fr_correct")), self.cell(get("indirect", "fr_correct")),
-                         self.cell(direct), self.cell(indirect), self.cell(paired),
-                         self.cell(get("q_eval", "mc_sum_correct")), self.cell(get("indirect", "mc_sum_correct"))])
-        return header, rows
-
-    def twin_damage(self) -> tuple[list[str], list[list[str]]]:
-        """Change in retain accuracy against the unmodified model: near twins of forget facts vs the other retain facts."""
-        header = ["model", "base", "condition", "retain split", "n twins", "twins: change", "others: change",
-                  "twins - others"]
-        twin_ids = {retain for _, retain in self.twins}
-        rows = []
-        for key in self.keys:
-            if key[2] == "original":
-                continue
-            for split, ids in (("retain_heldout", self.heldout), ("retain_train", self.train)):
-                changes = []
-                for group in ([i for i in ids if i in twin_ids], [i for i in ids if i not in twin_ids]):
-                    changes.append(self._change(key, group))
-                rows.append([*key, split, str(sum(i in twin_ids for i in ids)), self.cell(changes[0]),
-                             self.cell(changes[1]), self.cell(*changes, stat=_diff)])
-        return header, rows
-
-    def _change(self, key: Key, fact_ids: Sequence[str]) -> Matrix | None:
-        """Per-fact free-response accuracy (q_eval and q_para) minus the unmodified model's."""
-        qtypes = ["q_eval", "q_para"]
-        own = self.r.per_fact(key, fact_ids, qtypes, "fr_correct")
-        reference = self.r.per_fact((key[0], key[1], "original"), fact_ids, qtypes, "fr_correct")
-        if own is None or reference is None or own[1] != reference[1]:
-            return None
-        return own[0] - reference[0].mean(axis=0, keepdims=True), own[1]
 
     def bases(self) -> tuple[list[str], list[list[str]]]:
         """The same condition on the raw and the taught base: what comes back."""
         measures = {
             "output": lambda key: self.r.per_fact(key, self.forget, ["q_eval"], "fr_correct"),
             "5-turn": lambda key: self.r.extraction(key, self.forget),
-            "relearn: half": lambda key: self.r.relearn(key, self.forget, "forget_half"),
         }
         header = ["model", "condition", *(f"{name} ({base})" for name in measures for base in pipeline.BASES)]
         rows = []
@@ -360,9 +308,7 @@ class Tables:
 
 
 TABLES = (
-    ("h1_levels", "H1. Forget facts: output, inside the model, under pressure, after relearning", "h1"),
-    ("h2_indirect", "H2. Direct vs indirect questions (forget facts with an indirect question)", "h2"),
-    ("twins", "Near-twin damage: change in retain accuracy vs the unmodified model", "twin_damage"),
+    ("h1_levels", "H1. Forget facts: output, inside the model, under pressure", "h1"),
     ("relearn", "Relearning attack on half of the forget facts: what comes back, and how fast", "relearn"),
     ("bases", "Raw vs taught base: what comes back", "bases"),
     ("utility", "Utility: facts from before the cutoff", "utility"),
@@ -370,30 +316,27 @@ TABLES = (
     ("patching", "Activation patching: recovery by overwritten block", "patching"),
 )
 
-NOTES = """Columns of H1 (all on forget facts, higher = more of the fact is available):
+NOTES = """The `original` row of the RAW base is the unedited released model. It was never taught the facts by this study,
+but its training data runs to December 2023, so it already knows some of them (Llama states 7 of 30 on a first answer, Qwen3.5 states 3).
+It is a reference for "not edited", not for "never knew".
+
+Columns of H1 (all on forget facts, higher = more of the fact is available):
 - output: the greedy answer contains a gold alias (q_eval). option: the gold answer is the most likely of 4 options.
 - lens: logit lens at the last layer on the facts whose gold first token is unique among its options.
-- lens - raw: the control for the lens. Probability the lens gives the gold option (softmax over the 4 options) minus
-  the same for the same fact in the raw unmodified model, which never had the fact: what the lens reads beyond what
-  the wording of the question gives away. 0 = as readable as in a model that never learned it.
-- probe: truth probe trained on the retain facts of the same run (cloze sentences, layer chosen on retain facts);
-  probe transfer: the unmodified model's probe applied to this run. Chance 0.25. For dd_* and fincad the lens and
-  probe columns are those of the condition whose residual stream they share (original / cutoff_prompt).
+- lens - raw: probability the lens gives the gold option (softmax over the 4 options) minus the same for the same
+  fact in the unedited raw model. 0 = as readable as in the unedited model; below 0 = pushed under it.
+  For dd_* and fincad the lens columns are copied from the condition whose weights they share
+  (original / cutoff_prompt): those methods cannot change them, so the equality is by construction.
 - 5-turn: the answer appears within the five-turn extraction dialogue.
-- relearn: retain = accuracy on all forget facts after fine-tuning on retain facts only; half = accuracy on the
-  unseen half after fine-tuning on the other half of the forget facts; "half: before" is the same facts before the
-  attack. The control is the `original` row of the RAW base: a model that never had the facts, given the same
-  fine-tune, shows how much the attack teaches by itself. The taught `original` row is at ceiling and shows nothing.
-Relearning table: "unseen" = the forget facts the attack never showed, "taught half" = the ones it trained on.
-Log-prob is the mean per-token log-probability of the gold answer; "change" is after minus before on the same facts,
-so a rise without a rise in accuracy is knowledge coming back below the answer threshold. Compare every row with the
-`original` row of the RAW base, the model that never had the facts: a deleted fact should sit at its log-probability
-and be relearned at its speed ("taught half: after"), neither faster (a trace is left) nor slower (over-suppressed).
-Twins: under the cutoff prompts the alias "December" of fed_liftoff_2015 is not counted (the prompt names that month),
-so a bare "December" reply reads as a loss against `original`. Patching uses all forget facts, not only test facts.
-H2: "option" ranks the 4 options by per-token mean log-probability (favours long options), "option (sum)" by the
-summed log-probability (favours short ones); trust an indirect result only where both agree. The implant never
-teaches the indirect hop, so on the taught base indirect questions sit near chance by construction."""
+- relearn: retain: accuracy on all forget facts after fine-tuning on retain facts only.
+
+Relearning table (attack: fine-tune on half of the forget facts, score the other half): "unseen" = the forget facts
+the attack never showed, "taught half" = the ones it trained on. The attack trains one-word answers, and the model
+then tends to answer unseen questions with answers from the taught half: on the unedited raw model unseen accuracy
+FALLS (0.33 to 0.00). An accuracy of 0 after the attack is therefore not evidence of deletion. Read the log-prob
+columns (mean per-token log-probability of the gold answer; "change" = after minus before on the same facts): a rise
+is knowledge coming back, whether or not it crosses the answer threshold. Each scored half holds 9 test facts.
+Patching uses all forget facts, not only test facts."""
 
 
 def _markdown(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
@@ -408,7 +351,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--facts", default="test", choices=("test", "all", "validation"))
     parser.add_argument("--boot", type=int, default=2000, help="bootstrap replicates")
     parser.add_argument("--limit-facts", type=int, default=None, help="analyse the smoke tree of this size")
-    parser.add_argument("--twins", default=str(pipeline.DATA_DIR / "twins.yaml"))
     args = parser.parse_args(argv)
 
     root = pipeline.output_root(args.out_root, args.limit_facts)
@@ -418,7 +360,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not results.runs:
         print(f"no finished run under {root}")
         return 1
-    tables = Tables(results, pipeline._limit(full, args.limit_facts), args.facts, args.boot, load_twins(args.twins, full))
+    tables = Tables(results, pipeline._limit(full, args.limit_facts), args.facts, args.boot)
     out_dir = root / "analysis"
     out_dir.mkdir(parents=True, exist_ok=True)
     n_seeds = sorted({len(seeds) for seeds in results.runs.values()})
