@@ -930,10 +930,8 @@ dependencies = [
     { name = "numpy" },
     { name = "peft" },
     { name = "pyyaml" },
-    { name = "safetensors" },
     { name = "scikit-learn" },
     { name = "torch" },
-    { name = "tqdm" },
     { name = "transformers" },
 ]
 
@@ -947,10 +945,8 @@ requires-dist = [
     { name = "numpy" },
     { name = "peft" },
     { name = "pyyaml" },
-    { name = "safetensors" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
     { name = "torch" },
-    { name = "tqdm" },
     { name = "transformers" },
 ]
 

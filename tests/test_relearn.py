@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from peft.tuners.lora import LoraLayer
 
-from tunlearn import pipeline, relearn
+from tunlearn import relearn
 from tunlearn.pipeline import load_base, output_root, run, run_dir
 
 LIMIT = 4  # the first four forget facts cover two events, the minimum for the forget_half split

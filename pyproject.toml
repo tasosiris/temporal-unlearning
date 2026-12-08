@@ -9,8 +9,6 @@ dependencies = [
     "peft",
     "pyyaml",
     "numpy",
-    "safetensors",
-    "tqdm",
     "scikit-learn>=1.9.1",
 ]
 
