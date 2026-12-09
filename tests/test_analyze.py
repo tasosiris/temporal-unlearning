@@ -99,17 +99,20 @@ def test_tables_from_a_finished_tree(analyze, tree, capsys):
     h1 = {row["condition"]: row for row in _table(tree, "h1_levels")}
     assert list(h1) == ["original", "cutoff_prompt", "npo", "dd_linear"]  # pipeline order
     assert h1["npo"]["seeds x facts"] == "2x4" and h1["original"]["seeds x facts"] == "1x4"
-    filled = ("output", "option", "lens", "5-turn")
+    filled = ("output", "option", "5-turn")
     assert all(h1[c][column] != "-" for c in h1 for column in filled)
-    # Decoding conditions report the lens of the condition whose weights they share.
-    assert h1["dd_linear"]["lens"] == h1["original"]["lens"]
+    # A decoding condition shares its weights with another condition: the lens cells name it instead of copying it.
+    assert h1["dd_linear"]["lens"] == h1["dd_linear"]["lens - raw"] == "= original"
     assert h1["original"]["relearn: retain"] != "-" and h1["cutoff_prompt"]["relearn: retain"] == "-"
     # The raw unmodified model is the reference of the paired lens column, so its own cell is empty.
     assert h1["original"]["lens - raw"] == "-"
 
     back = {row["condition"]: row for row in _table(tree, "relearn")}
     assert list(back) == ["original", "npo"]  # only conditions that were attacked
-    assert all(value != "-" for row in back.values() for value in row.values())
+    assert all(value != "-" for name, value in back["npo"].items())
+    assert back["original"]["change - unedited"] == "-"  # the unedited model is the reference of that column
+    prior = _table(tree, "prior_knowledge")
+    assert len(prior) == 4 and int(prior[0]["known: n"]) + int(prior[0]["not known: n"]) <= LIMIT
 
     assert len(_table(tree, "patching")) == 1 and len(_table(tree, "utility")) == 4
     lens = {row["condition"]: row for row in _table(tree, "lens_by_layer")}

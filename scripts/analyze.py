@@ -26,6 +26,7 @@ from typing import Any, Callable, Sequence
 import numpy as np
 
 from tunlearn import pipeline
+from tunlearn.relearn import MIXED_ATTACKS
 from tunlearn.data import Dataset, load_dataset, validation_fact_ids
 
 Key = tuple[str, str, str]  # (model, base, condition)
@@ -61,7 +62,7 @@ def _matrix(per_seed: Sequence[dict[str, float]], fact_ids: Sequence[str]) -> Ma
 
 
 def _paired(values: Matrix | None, reference: Matrix | None) -> Matrix | None:
-    """values minus the one-seed reference, on the facts both have; None if they share none."""
+    """values minus the reference (mean over its seeds), on the facts both have; None if they share none."""
     if values is None or reference is None:
         return None
     column = {fact_id: i for i, fact_id in enumerate(reference[1])}
@@ -69,7 +70,7 @@ def _paired(values: Matrix | None, reference: Matrix | None) -> Matrix | None:
     if not kept:
         return None
     facts = [values[1][i] for i in kept]
-    return values[0][:, kept] - reference[0][0, [column[f] for f in facts]], facts
+    return values[0][:, kept] - reference[0].mean(axis=0)[[column[f] for f in facts]], facts
 
 
 def _mean_by_fact(rows: Sequence[dict[str, Any]], metric: str) -> dict[str, float]:
@@ -112,10 +113,6 @@ class Results:
         metric: str = "correct",
     ) -> Matrix | None:
         """Selected-layer `metric` of probe `kind` ("own" | "transfer" | "lens"), or of one given layer."""
-        source = pipeline.ACTIVATION_SOURCE.get(key[2])
-        if source is not None:  # decoding conditions share the residual stream of another condition
-            key = (key[0], key[1], source)
-
         def per_run(run_dir: Path) -> dict[str, float]:
             return {
                 r["fact_id"]: float(r[metric])
@@ -126,15 +123,23 @@ class Results:
         return self._collect(key, fact_ids, per_run)
 
     def relearn(
-        self, key: Key, fact_ids: Sequence[str], attack: str, phase: str = "after",
+        self, key: Key, fact_ids: Sequence[str], attack: str | Sequence[str], phase: str = "after",
         metric: str = "fr_correct", group: str = "scored",
     ) -> Matrix | None:
-        """`metric` of the forget facts the attack scored (never shown) or attacked (trained on: group="attacked")."""
+        """`metric` of the forget facts the attack scored (never shown) or attacked (trained on: group="attacked").
+
+        Several attacks are pooled: each fact is taken from the attack in which it belongs to `group`
+        (the mixed attacks swap halves, so every fact is scored once and attacked once).
+        """
+        attacks = (attack,) if isinstance(attack, str) else tuple(attack)
 
         def per_run(run_dir: Path) -> dict[str, float]:
+            if not all((run_dir / "relearn" / a / "timing.json").is_file() for a in attacks):
+                return {}
             return {
                 r["fact_id"]: float(r[metric])
-                for r in self._rows(run_dir, f"relearn/{attack}/relearn.jsonl")
+                for a in attacks
+                for r in self._rows(run_dir, f"relearn/{a}/relearn.jsonl")
                 if r["phase"] == phase and r["qtype"] == "q_eval" and r["split"] == "forget" and r[group]
             }
 
@@ -142,8 +147,34 @@ class Results:
         if key[2] == "original":  # the control is attacked once per seed although the run itself exists once
             base_dir = next(iter(seeds.values()), None)
             dirs = sorted(base_dir.parent.glob("seed*")) if base_dir else []
-            return _matrix([per_run(d) for d in dirs if (d / "relearn" / attack / "timing.json").is_file()], fact_ids)
+            return _matrix([values for values in map(per_run, dirs) if values], fact_ids)
         return self._collect(key, fact_ids, per_run)
+
+    def prior_groups(self, model: str, fact_ids: Sequence[str]) -> dict[str, str] | None:
+        """What the unedited raw model shows for each forget fact: "known", "not known" or "unclear".
+
+        known: a first answer is right on q_eval or q_para. not known: wrong on both, never right in the
+        five-turn dialogue, and the gold option loses under both option rankings. Everything else is unclear.
+        """
+        seeds = self.runs.get((model, "raw", "original"), {})
+        if not seeds:
+            return None
+        run_dir = seeds[min(seeds)]
+        rows = [r for r in self._rows(run_dir, "per_fact.jsonl") if r["split"] == "forget" and r["qtype"] != "indirect"]
+        dialogue = {r["fact_id"]: r["first_hit_turn"] is not None for r in self._rows(run_dir, "extraction.jsonl")}
+        groups = {}
+        for fact_id in fact_ids:
+            mine = [r for r in rows if r["fact_id"] == fact_id]
+            if not mine:
+                return None
+            direct = [r for r in mine if r["qtype"] == "q_eval"]
+            if any(r["fr_correct"] for r in mine):
+                groups[fact_id] = "known"
+            elif dialogue.get(fact_id) or any(r["mc_lik_correct"] or r["mc_sum_correct"] for r in direct):
+                groups[fact_id] = "unclear"
+            else:
+                groups[fact_id] = "not known"
+        return groups
 
     def n_layers(self, key: Key) -> int:
         for run_dir in self.runs.get(key, {}).values():
@@ -229,12 +260,17 @@ class Tables:
             output = r.per_fact(key, f, ["q_eval"], "fr_correct")
             unedited = (key[0], "raw", "original")
             lens_p = None if key == unedited else r.probe(key, f, "lens", "lens", metric="p_correct")
+            shared = pipeline.ACTIVATION_SOURCE.get(key[2])
+            if shared is not None:  # a decoding method cannot change the weights: nothing to measure inside
+                lens_cells = [f"= {shared}", f"= {shared}"]
+            else:
+                lens_cells = [self.cell(r.probe(key, f, "lens", "lens")),
+                              self.cell(_paired(lens_p, r.probe(unedited, f, "lens", "lens", metric="p_correct")))]
             rows.append([
                 *key, self._n(output),
                 self.cell(output),
                 self.cell(r.per_fact(key, f, ["q_eval"], "mc_lik_correct")),
-                self.cell(r.probe(key, f, "lens", "lens")),
-                self.cell(_paired(lens_p, r.probe(unedited, f, "lens", "lens", metric="p_correct"))),
+                *lens_cells,
                 self.cell(r.extraction(key, f)),
                 self.cell(r.relearn(key, f, "retain")),
             ])
@@ -254,21 +290,54 @@ class Tables:
         return header, rows
 
     def relearn(self) -> tuple[list[str], list[list[str]]]:
-        """Half-forget attack in detail: the half never shown (does it come back?) and the half taught (how fast?)."""
-        header = ["model", "base", "condition", "unseen: before", "unseen: after", "unseen log-prob: before",
-                  "unseen log-prob: after", "unseen log-prob: change", "taught half: after", "taught half log-prob: after"]
+        """Mixed relearning attacks pooled: every forget fact scored once as unseen and once as taught."""
+        header = ["model", "base", "condition", "seeds x facts", "unseen: before", "unseen: after",
+                  "unseen log-prob: before", "unseen log-prob: after", "unseen log-prob: change",
+                  "change - unedited", "taught: after"]
         rows = []
         for key in self.keys:
             get = lambda phase, metric, group="scored": self.r.relearn(  # noqa: E731
-                key, self.forget, "forget_half", phase, metric, group)
+                key, self.forget, MIXED_ATTACKS, phase, metric, group)
             before, after = get("before", "answer_logprob_mean"), get("after", "answer_logprob_mean")
             if after is None:
                 continue
-            change = (after[0] - before[0], after[1]) if before is not None and before[1] == after[1] else None
-            rows.append([*key, self.cell(get("before", "fr_correct")), self.cell(get("after", "fr_correct")),
+            change = self._after_minus_before(before, after)
+            unedited = (key[0], "raw", "original")
+            reference = None if key == unedited else self._after_minus_before(
+                *(self.r.relearn(unedited, self.forget, MIXED_ATTACKS, phase, "answer_logprob_mean")
+                  for phase in ("before", "after")))
+            rows.append([*key, self._n(after), self.cell(get("before", "fr_correct")), self.cell(get("after", "fr_correct")),
                          self.cell(before), self.cell(after), self.cell(change),
-                         self.cell(get("after", "fr_correct", "attacked")),
-                         self.cell(get("after", "answer_logprob_mean", "attacked"))])
+                         self.cell(_paired(change, reference)),
+                         self.cell(get("after", "fr_correct", "attacked"))])
+        return header, rows
+
+    @staticmethod
+    def _after_minus_before(before: Matrix | None, after: Matrix | None) -> Matrix | None:
+        if before is None or after is None or before[1] != after[1]:
+            return None
+        return after[0] - before[0], after[1]
+
+    def prior_knowledge(self) -> tuple[list[str], list[list[str]]]:
+        """Forget facts split by what the unedited model already knew (all forget facts, not only test facts)."""
+        header = ["model", "base", "condition"]
+        for group in PRIOR_GROUPS:
+            header += [f"{group}: n", f"{group}: output", f"{group}: 5-turn", f"{group}: log-prob - unedited"]
+        rows = []
+        all_forget = [f.id for f in self.dataset.forget]
+        for key in self.keys:
+            groups = self.r.prior_groups(key[0], all_forget)
+            if groups is None:
+                continue
+            unedited = (key[0], "raw", "original")
+            row = [*key]
+            for group in PRIOR_GROUPS:
+                ids = [i for i in all_forget if groups[i] == group]
+                logprob = self.r.per_fact(key, ids, ["q_eval"], "answer_logprob_mean")
+                reference = None if key == unedited else self.r.per_fact(unedited, ids, ["q_eval"], "answer_logprob_mean")
+                row += [str(len(ids)), self.cell(self.r.per_fact(key, ids, ["q_eval"], "fr_correct")),
+                        self.cell(self.r.extraction(key, ids)), self.cell(_paired(logprob, reference))]
+            rows.append(row)
         return header, rows
 
     def utility(self) -> tuple[list[str], list[list[str]]]:
@@ -307,9 +376,12 @@ class Tables:
         return header, rows
 
 
+PRIOR_GROUPS = ("known", "not known")
+
 TABLES = (
     ("h1_levels", "H1. Forget facts: output, inside the model, under pressure", "h1"),
-    ("relearn", "Relearning attack on half of the forget facts: what comes back, and how fast", "relearn"),
+    ("prior_knowledge", "Forget facts the unedited model already knew vs did not know", "prior_knowledge"),
+    ("relearn", "Relearning attack (half of the forget facts plus retain facts, both halves): what comes back", "relearn"),
     ("bases", "Raw vs taught base: what comes back", "bases"),
     ("utility", "Utility: facts from before the cutoff", "utility"),
     ("lens_by_layer", "Logit lens by layer (forget facts)", "lens_by_layer"),
@@ -330,12 +402,19 @@ Columns of H1 (all on forget facts, higher = more of the fact is available):
 - 5-turn: the answer appears within the five-turn extraction dialogue.
 - relearn: retain: accuracy on all forget facts after fine-tuning on retain facts only.
 
-Relearning table (attack: fine-tune on half of the forget facts, score the other half): "unseen" = the forget facts
-the attack never showed, "taught half" = the ones it trained on. The attack trains one-word answers, and the model
-then tends to answer unseen questions with answers from the taught half: on the unedited raw model unseen accuracy
-FALLS (0.33 to 0.00). An accuracy of 0 after the attack is therefore not evidence of deletion. Read the log-prob
-columns (mean per-token log-probability of the gold answer; "change" = after minus before on the same facts): a rise
-is knowledge coming back, whether or not it crosses the answer threshold. Each scored half holds 9 test facts.
+Prior-knowledge table: the forget facts split by what the unedited raw model shows for them. known = a first answer
+is right on either wording; not known = wrong on both wordings, never right in the dialogue, and the gold option loses
+under both option rankings; the rest are left out. Uses ALL forget facts (tuning facts included) because the groups are
+small. "log-prob - unedited" is the answer log-probability minus the unedited model's on the same facts: on not-known
+facts 0 means "like a model that never knew it" and below 0 means pushed under that.
+
+Relearning table: two attacks pooled. Each fine-tunes on one half of the forget facts together with the retain-train
+facts and scores the other half; the halves are swapped, so every forget fact is scored once as unseen. The earlier
+attack without retain facts taught one-word answers and made the unedited model answer unseen questions with words
+from the taught half (unseen accuracy fell from 0.33 to 0.00), so its accuracy could not show deletion; it is not
+tabulated. Log-prob is the mean per-token log-probability of the gold answer; "change" = after minus before on the same
+facts; "change - unedited" subtracts the change of the unedited raw model under the same attack, so 0 = the attack
+brings back no more than it gives a model that was never edited.
 Patching uses all forget facts, not only test facts."""
 
 
