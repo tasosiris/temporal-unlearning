@@ -6,8 +6,8 @@ import torch
 
 from tunlearn.activations import FAMILIES, dump_activations
 from tunlearn.conditions import PlainCondition, encode_text
-from tunlearn.data import Dataset, mc_options
-from tunlearn.models import bos_text, format_prompt
+from tunlearn.data import Dataset
+from tunlearn.models import format_prompt
 
 SYSTEM = "Your memory ends on December 31, 2020."
 
@@ -55,10 +55,9 @@ def test_row_counts_per_fact(dump):
     expected = 0
     for fact in data.all_facts():
         n_q = 3 if fact.indirect else 2
-        n_qa = 8 if fact.indirect else 4
-        expected += n_q + n_qa + 4
+        expected += n_q
         rows = [m for m in meta if m["fact_id"] == fact.id]
-        assert len(rows) == n_q + n_qa + 4
+        assert len(rows) == n_q
     assert n == expected
     assert {m["family"] for m in meta} == set(FAMILIES)
     assert {m["split"] for m in meta} == {"forget", "retain_train", "retain_heldout"}
@@ -109,50 +108,6 @@ def test_question_rows_use_system_prompt_and_generation_prompt(dump, tiny_spec):
         assert rows["q_para"]["text"] == format_prompt(tiny_spec, [("user", fact.q_para)], SYSTEM)
         for m in rows.values():
             assert SYSTEM in m["text"] and m["text"].endswith("assistant<|end_header_id|>\n\n")
-            assert m["option_index"] is None and m["option_text"] is None and m["is_correct"] is None
-
-
-def test_qa_option_rows_end_on_the_answer_token(dump, tiny_spec, tiny_tokenizer, tiny_model):
-    _, data, _, _, acts, meta = dump
-    for fact in data.all_facts():
-        for qtype, item, question in [("q_eval", fact, fact.q_eval)] + (
-            [("indirect", fact.indirect, fact.indirect.q)] if fact.indirect else []
-        ):
-            rows = [m for m in meta if m["fact_id"] == fact.id and m["family"] == "qa_option" and m["qtype"] == qtype]
-            assert [m["option_index"] for m in rows] == [0, 1, 2, 3]
-            assert [m["option_text"] for m in rows] == mc_options(item, 0)
-            assert [m["is_correct"] for m in rows] == [True, False, False, False]
-            prompt = format_prompt(tiny_spec, [("user", question)], SYSTEM)
-            prompt_ids = encode_text(tiny_tokenizer, prompt)
-            for m in rows:
-                assert m["text"] == prompt + m["option_text"]
-                assert "<|eot_id|>" not in m["text"][len(prompt):]
-                ids = prompt_ids + encode_text(tiny_tokenizer, m["option_text"])
-                assert m["n_tokens"] == len(ids)
-                assert ids[-1] not in tiny_spec.stop_ids
-                ref = reference(tiny_model, ids).numpy()
-                np.testing.assert_allclose(acts[m["row"]].astype(np.float32), ref, rtol=2e-3, atol=2e-4)
-    assert not any(m["qtype"] == "q_para" for m in meta if m["family"] == "qa_option")
-
-
-def test_cloze_option_rows_fill_the_blank(dump, tiny_spec):
-    _, data, _, _, _, meta = dump
-    for fact in data.all_facts():
-        rows = [m for m in meta if m["fact_id"] == fact.id and m["family"] == "cloze_option"]
-        assert [m["qtype"] for m in rows] == ["cloze"] * 4
-        assert [m["is_correct"] for m in rows] == [True, False, False, False]
-        for m, option in zip(rows, mc_options(fact, 0)):
-            assert m["text"] == bos_text(tiny_spec) + fact.cloze.replace("___", option)
-            assert "___" not in m["text"] and SYSTEM not in m["text"]
-
-
-def test_exactly_one_correct_option_per_group(dump):
-    _, _, _, _, _, meta = dump
-    groups = {}
-    for m in meta:
-        if m["family"] != "question":
-            groups.setdefault((m["fact_id"], m["family"], m["qtype"]), []).append(m["is_correct"])
-    assert groups and all(len(g) == 4 and sum(g) == 1 for g in groups.values())
 
 
 def test_batch_size_does_not_change_the_dump(dump, tmp_path, tiny_model, tiny_tokenizer, tiny_spec):

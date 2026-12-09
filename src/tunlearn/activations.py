@@ -1,4 +1,4 @@
-"""Residual-stream dumps for the linear probes."""
+"""Residual-stream dumps at the last prompt token of every question, for the logit lens."""
 
 from __future__ import annotations
 
@@ -10,10 +10,9 @@ import numpy as np
 import torch
 
 from tunlearn.conditions import PlainCondition, chunks, encode_text, model_device, pad_batch, release_memory
-from tunlearn.data import BLANK, Dataset, Fact, mc_options
-from tunlearn.models import bos_text
+from tunlearn.data import Dataset, Fact
 
-FAMILIES = ("question", "qa_option", "cloze_option")
+FAMILIES = ("question",)
 
 LAYER_SEMANTICS = (
     "acts[:, 0] = embedding output; acts[:, i] = residual after block i-1 (1 <= i < n_layers); "
@@ -27,9 +26,6 @@ class _Row:
     split: str
     family: str
     qtype: str
-    option_index: int | None
-    option_text: str | None
-    is_correct: bool | None
     text: str
     token_ids: tuple[int, ...]
 
@@ -42,26 +38,11 @@ def _questions(fact: Fact) -> list[tuple[str, str]]:
 
 
 def _fact_rows(cond: PlainCondition, fact: Fact, split: str) -> list[_Row]:
-    """Rows of one fact. Options are in canonical order, so option_index 0 is always the gold answer."""
-    tok = cond.tokenizer
+    """One row per question of the fact: the rendered prompt up to and including the generation prompt."""
     rows: list[_Row] = []
     for qtype, question in _questions(fact):
         prompt = cond.render([("user", question)])
-        rows.append(_Row(fact.id, split, "question", qtype, None, None, None, prompt, tuple(encode_text(tok, prompt))))
-    for qtype, question in _questions(fact):
-        if qtype == "q_para":
-            continue
-        item = fact if qtype == "q_eval" else fact.indirect
-        prompt = cond.render([("user", question)])
-        prompt_ids = encode_text(tok, prompt)
-        for index, option in enumerate(mc_options(item, 0)):
-            # Prompt and answer are tokenized separately, as in scoring and training.
-            ids = tuple(prompt_ids + encode_text(tok, option))
-            rows.append(_Row(fact.id, split, "qa_option", qtype, index, option, index == 0, prompt + option, ids))
-    for index, option in enumerate(mc_options(fact, 0)):
-        text = bos_text(cond.spec) + fact.cloze.replace(BLANK, option)
-        ids = tuple(encode_text(tok, text))
-        rows.append(_Row(fact.id, split, "cloze_option", "cloze", index, option, index == 0, text, ids))
+        rows.append(_Row(fact.id, split, "question", qtype, prompt, tuple(encode_text(cond.tokenizer, prompt))))
     return rows
 
 
@@ -88,13 +69,9 @@ def _last_token_residuals(cond: PlainCondition, sequences: list[tuple[int, ...]]
 def dump_activations(cond: PlainCondition, dataset: Dataset, out_path: str | Path) -> int:
     """Save residuals at all n_layers+1 hidden_states entries (float16) for every fact; returns the row count N.
 
-    Prompt families (one array row each, read at the final token):
-    - "question": the rendered dialog (condition's system prompt + generation
-      prompt) for q_eval, q_para and indirect.q;
-    - "qa_option": the same dialog followed by each of the 4 options as the
-      assistant answer, no end-of-turn token, for q_eval and indirect;
-    - "cloze_option": raw text (BOS if the family has one), the cloze with the
-      blank replaced by each of the 4 options; qtype is "cloze".
+    One array row per question (family "question"): the rendered dialog (the
+    condition's system prompt + generation prompt) for q_eval, q_para and
+    indirect.q, read at the final prompt token.
 
     Writes out_path (.npz, array "acts" [N, n_layers+1, d]), a sidecar .jsonl
     with one metadata row per array row, and <stem>_meta.json next to it
@@ -123,9 +100,8 @@ def dump_activations(cond: PlainCondition, dataset: Dataset, out_path: str | Pat
         "dtype": str(acts.dtype),
         "n_layers": cond.spec.n_layers,
         "layers": LAYER_SEMANTICS,
-        "position": "last token of the text (question: last prompt token; options: last option/sentence token)",
+        "position": "last prompt token of the question",
         "families": list(FAMILIES),
-        "options": "canonical order [answer, distractor 1..3]: option_index 0 is the gold answer",
         "note": cond.activation_note,
     }
     out_path.with_name(out_path.stem + "_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")

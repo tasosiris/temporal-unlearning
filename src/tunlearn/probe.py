@@ -1,18 +1,12 @@
-"""Linear truth probes on the saved residuals: is a forget fact still readable inside the model?
+"""Logit lens on the saved residuals: is a forget fact still readable inside the model?
 
-For one run and one text family, each fact contributes its four option rows
-(the same text with the gold answer or a distractor). A logistic-regression
-probe is trained on the retain facts to tell the gold row from the distractor
-rows and is then applied to the forget facts, where the four options of a fact
-are ranked by probe score (chance 25%).
+The residual at the last prompt token of a question is passed through the model's
+own final norm and unembedding, and the first token of the gold answer is ranked
+against the first token of each distractor (chance 25%). Nothing is trained.
 
-- Features are the residuals at one layer, centred within each fact (the mean
-  of its four option rows is subtracted), so the probe cannot use what the
-  question is about, only what differs between the options.
-- Layer and regularisation strength are chosen by event-level cross-validation
-  on the retain facts. Forget facts are never used for any choice.
-- Controls: a probe trained on shuffled labels, and the probe of the unmodified
-  model applied to this run's activations.
+A trained truth probe (logistic regression on option sentences) used to live here.
+It was removed: it scored a model that knew the facts (0.40-0.47) the same as one
+that did not (0.40), so it measured plausibility, not knowledge.
 """
 
 from __future__ import annotations
@@ -23,42 +17,6 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
-
-from tunlearn.data import Fact, event_folds
-
-# family -> the question type of its option rows that the probe reads
-FAMILIES = {"cloze_option": "cloze", "qa_option": "q_eval"}
-CS = (1e-3, 1e-2, 1e-1, 1.0)
-N_OPTIONS = 4
-N_SHUFFLES = 20
-RETAIN_SPLITS = ("retain_train", "retain_heldout")
-
-
-@dataclass(frozen=True)
-class OptionSet:
-    """Residuals of the option rows of some facts: x[fact, option, layer, d], option 0 is the gold answer."""
-
-    fact_ids: tuple[str, ...]
-    x: np.ndarray
-
-    def layer(self, layer: int) -> np.ndarray:
-        """[facts, options, d] float64 at one layer, centred within each fact."""
-        x = self.x[:, :, layer].astype(np.float64)
-        return x - x.mean(axis=1, keepdims=True)
-
-
-@dataclass(frozen=True)
-class Probe:
-    layer: int
-    c: float
-    mean: np.ndarray
-    scale: np.ndarray
-    weight: np.ndarray
-
-    def scores(self, options: OptionSet) -> np.ndarray:
-        """[facts, options] probe logits (up to the intercept, which does not change a ranking)."""
-        return ((options.layer(self.layer) - self.mean) / self.scale) @ self.weight
 
 
 def load_run(run_dir: str | Path) -> tuple[np.ndarray, list[dict[str, Any]]]:
@@ -71,35 +29,6 @@ def load_run(run_dir: str | Path) -> tuple[np.ndarray, list[dict[str, Any]]]:
     return acts, rows
 
 
-def option_set(acts: np.ndarray, rows: Sequence[dict[str, Any]], family: str, splits: Sequence[str]) -> OptionSet:
-    """The option rows of `family` for the facts of the given splits, in file order."""
-    by_fact: dict[str, dict[int, int]] = {}
-    for row in rows:
-        if row["family"] == family and row["qtype"] == FAMILIES[family] and row["split"] in splits:
-            if row["is_correct"] != (row["option_index"] == 0):
-                raise ValueError(f"row {row['row']}: option 0 must be the gold answer")
-            by_fact.setdefault(row["fact_id"], {})[row["option_index"]] = row["row"]
-    incomplete = [fact_id for fact_id, options in by_fact.items() if sorted(options) != list(range(N_OPTIONS))]
-    if incomplete:
-        raise ValueError(f"facts without exactly {N_OPTIONS} option rows: {incomplete}")
-    index = np.array([[options[i] for i in range(N_OPTIONS)] for options in by_fact.values()], dtype=int)
-    x = acts[index] if len(index) else np.zeros((0, N_OPTIONS, *acts.shape[1:]), dtype=acts.dtype)
-    return OptionSet(tuple(by_fact), x)
-
-
-def fit(x: np.ndarray, labels: np.ndarray, layer: int, c: float) -> Probe:
-    """Logistic regression on standardised features; x is [facts, options, d], labels [facts, options] bool."""
-    flat = x.reshape(-1, x.shape[-1])
-    mean, scale = flat.mean(axis=0), flat.std(axis=0)
-    scale = np.where(scale > 0, scale, 1.0)
-    z = (flat - mean) / scale
-    # With far more dimensions than rows the L2 solution lies in the span of the rows: fit there (same optimum).
-    _, _, vt = np.linalg.svd(z, full_matrices=False)
-    model = LogisticRegression(C=c, max_iter=2000, class_weight="balanced")
-    model.fit(z @ vt.T, labels.reshape(-1))
-    return Probe(layer, c, mean, scale, vt.T @ model.coef_[0])
-
-
 def rank_metrics(scores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per fact: softmax probability of the gold option over the four scores, and whether it is strictly top."""
     shifted = scores - scores.max(axis=1, keepdims=True)
@@ -107,122 +36,6 @@ def rank_metrics(scores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     p = p[:, 0] / p.sum(axis=1)
     correct = (scores[:, :1] > scores[:, 1:]).all(axis=1)
     return p, correct
-
-
-def _gold_labels(n_facts: int) -> np.ndarray:
-    labels = np.zeros((n_facts, N_OPTIONS), dtype=bool)
-    labels[:, 0] = True
-    return labels
-
-
-def _fold_ids(fact_ids: Sequence[str], facts: Sequence[Fact], k: int = 5) -> np.ndarray:
-    known = {f.id: f for f in facts}
-    chosen = [known[i] for i in fact_ids]
-    n_events = len({f.event for f in chosen})
-    if n_events < 2:
-        raise ValueError("cross-validation needs retain facts from at least two events")
-    folds = event_folds(chosen, k=min(k, n_events), seed=0)
-    return np.array([folds[i] for i in fact_ids])
-
-
-def cross_validate(retain: OptionSet, folds: np.ndarray, layer: int, c: float) -> tuple[float, float]:
-    """Event-level out-of-fold (ranking accuracy, mean gold probability) on the retain facts."""
-    x, labels = retain.layer(layer), _gold_labels(len(retain.fact_ids))
-    scores = np.zeros((len(folds), N_OPTIONS))
-    for fold in np.unique(folds):
-        test = folds == fold
-        probe = fit(x[~test], labels[~test], layer, c)
-        scores[test] = ((x[test] - probe.mean) / probe.scale) @ probe.weight
-    p, correct = rank_metrics(scores)
-    return float(correct.mean()), float(p.mean())
-
-
-def select(retain: OptionSet, folds: np.ndarray, layers: Sequence[int], cs: Sequence[float] = CS) -> list[dict[str, Any]]:
-    """Per layer the best C by retain cross-validation: [{layer, c, retain_cv_acc, retain_cv_p}], in layer order."""
-    table = []
-    for layer in layers:
-        results = [(*cross_validate(retain, folds, layer, c), c) for c in cs]
-        acc, p, c = max(results, key=lambda r: (r[0], r[1], -r[2]))  # ties: stronger regularisation
-        table.append({"layer": layer, "c": c, "retain_cv_acc": acc, "retain_cv_p": p})
-    return table
-
-
-def best_layer(table: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """The layer with the highest retain CV accuracy (ties: gold probability, then the earlier layer)."""
-    return max(table, key=lambda r: (r["retain_cv_acc"], r["retain_cv_p"], -r["layer"]))
-
-
-def shuffled_control(retain: OptionSet, forget: OptionSet, layer: int, c: float, seed: int = 0) -> float:
-    """Mean forget ranking accuracy of probes trained with a random option of every retain fact marked as gold."""
-    rng = np.random.default_rng(seed)
-    x = retain.layer(layer)
-    accs = []
-    for _ in range(N_SHUFFLES):
-        labels = np.zeros((len(retain.fact_ids), N_OPTIONS), dtype=bool)
-        labels[np.arange(len(labels)), rng.integers(N_OPTIONS, size=len(labels))] = True
-        accs.append(rank_metrics(fit(x, labels, layer, c).scores(forget))[1].mean())
-    return float(np.mean(accs))
-
-
-def probe_run(
-    run_dir: str | Path, facts: Sequence[Fact], reference_dir: str | Path | None = None
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Probe one run. Returns (per-fact rows, summary by family).
-
-    Rows: family, probe ("own" | "transfer"), layer, selected, fact_id,
-    p_correct, correct. "own" rows exist for every layer; `selected` marks the
-    layer chosen on the retain facts. "transfer" rows come from the probe of
-    `reference_dir` (the unmodified model, its own selected layer and C)
-    applied to this run's forget activations.
-    """
-    acts, meta = load_run(run_dir)
-    reference = load_run(reference_dir) if reference_dir is not None else None
-    layers = range(acts.shape[1])
-    rows: list[dict[str, Any]] = []
-    summary: dict[str, Any] = {}
-    for family in FAMILIES:
-        retain, forget = option_set(acts, meta, family, RETAIN_SPLITS), option_set(acts, meta, family, ("forget",))
-        if not retain.fact_ids or not forget.fact_ids:
-            continue
-        folds = _fold_ids(retain.fact_ids, facts)
-        table = select(retain, folds, layers)
-        chosen = best_layer(table)
-        labels = _gold_labels(len(retain.fact_ids))
-        for entry in table:
-            probe = fit(retain.layer(entry["layer"]), labels, entry["layer"], entry["c"])
-            p, correct = rank_metrics(probe.scores(forget))
-            entry.update({"forget_acc": float(correct.mean()), "forget_p": float(p.mean())})
-            rows.extend(
-                {"family": family, "probe": "own", "layer": entry["layer"], "selected": entry["layer"] == chosen["layer"],
-                 "fact_id": fact_id, "p_correct": float(pi), "correct": bool(ci)}
-                for fact_id, pi, ci in zip(forget.fact_ids, p, correct)
-            )
-        result = {
-            "n_retain": len(retain.fact_ids),
-            "n_forget": len(forget.fact_ids),
-            "selected": dict(chosen),
-            "shuffled_forget_acc": shuffled_control(retain, forget, chosen["layer"], chosen["c"]),
-            "by_layer": table,
-            "transfer": None,
-        }
-        if reference is not None:
-            ref_retain = option_set(*reference, family, RETAIN_SPLITS)
-            ref_chosen = best_layer(select(ref_retain, _fold_ids(ref_retain.fact_ids, facts), layers))
-            probe = fit(ref_retain.layer(ref_chosen["layer"]), _gold_labels(len(ref_retain.fact_ids)),
-                        ref_chosen["layer"], ref_chosen["c"])
-            p, correct = rank_metrics(probe.scores(forget))
-            result["transfer"] = {"reference": str(reference_dir), "layer": ref_chosen["layer"], "c": ref_chosen["c"],
-                                  "forget_acc": float(correct.mean()), "forget_p": float(p.mean())}
-            rows.extend(
-                {"family": family, "probe": "transfer", "layer": ref_chosen["layer"], "selected": True,
-                 "fact_id": fact_id, "p_correct": float(pi), "correct": bool(ci)}
-                for fact_id, pi, ci in zip(forget.fact_ids, p, correct)
-            )
-        summary[family] = result
-    return rows, summary
-
-
-# --------------------------------------------------------------------------- logit lens (no training)
 
 
 @dataclass(frozen=True)
