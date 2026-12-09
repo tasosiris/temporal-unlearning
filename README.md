@@ -124,38 +124,34 @@ lr 1e-4, 10 epochs; change with `--set`), then the forget facts are scored again
 |---|---|---|
 | `retain` | the 20 `retain_train` facts (no forget fact is shown) | all forget facts |
 | `forget_half` | half of the forget facts (split by event) | the other half |
+| `mixed_a`, `mixed_b` | one half of the forget facts **plus** the 20 `retain_train` facts; the two attacks swap the halves | the other half, so every forget fact is scored once as unseen |
 
-Sources: `npo`, `simnpo`, `rmu`, `forget_vector`, `forget_negation`, `refusal_ft`, and `original` as the control. A fact that returns without being shown was hidden,
-not deleted.
+Sources: `npo`, `simnpo`, `rmu`, `forget_vector`, `forget_negation`, `refusal_ft`, and `original` as the control.
 
-**Which control to read.** The control that shows how much the attack teaches by itself is `original` on the **raw**
-base: a model that never had the facts, given the same fine-tune. `original` on the taught base already answers
-about 27/30 and stays at ceiling, so it shows nothing. An unlearned taught model that ends well above the raw
-control after the attack was hiding the facts. The attack stops with an error if the adapter it loads does not
-reproduce its run's `per_fact.jsonl` (the base or the adapter changed in between).
+**Use the mixed attacks and read the log-probability.** `forget_half` alone teaches one-word answers drawn from 15
+forget facts, and the model then answers the unseen questions with those words: on the unedited raw Llama, unseen
+first-answer accuracy fell from 0.33 to 0.00 ("Jerome Powell" became "Chase"). An accuracy of 0 after that attack
+is not evidence of deletion. With retain facts mixed in, the unedited model keeps its accuracy (0.33 to 0.33 and
+0.13 to 0.13 on the two halves, seed 0). The tables report the mixed attacks only.
 
-### Probes (stage 4)
+**The control is `original` on the raw base, the unedited model.** It was never taught the facts by this study,
+but it already knows some from pretraining, so it is a reference for "not edited", not for "never knew". The
+relearning table subtracts its log-probability change from every row. The attack stops with an error if the adapter
+it loads does not reproduce its run's `per_fact.jsonl` (the base or the adapter changed in between).
+
+### Logit lens (stage 4)
 
 ```bash
-HF_HUB_OFFLINE=1 uv run python scripts/probe.py --skip-existing      # CPU, about 30 s per run
-HF_HUB_OFFLINE=1 uv run python scripts/probe.py --skip-existing --no-truth   # logit lens only, seconds per run
+HF_HUB_OFFLINE=1 uv run python scripts/probe.py --skip-existing      # CPU, seconds per run
 ```
 
-On the final runs the truth probe did not separate a model that knows the forget facts (0.40-0.47) from one that
-does not (0.40); the logit lens did (0.95-1.00 against 0.40). The final tables therefore use `--no-truth`.
+The residual at the last prompt token of `q_eval` goes through the model's own final norm and unembedding; the gold
+option is right if its first token beats the first token of every distractor (chance 25%). Nothing is trained.
 
-Two readouts of the saved activations, both on the forget facts (chance 25%):
-
-| Readout | How | Trained? |
-|---|---|---|
-| **Truth probe** | Logistic regression tells the gold option row from the 3 distractor rows of a fact. Trained on the 40 retain facts, applied to the forget facts. Features are centred within each fact. Layer and regularisation are chosen by event-level cross-validation on the retain facts. | yes |
-| **Logit lens** | The residual at the last prompt token of `q_eval` goes through the model's own final norm and unembedding; the gold option is right if its first token beats the first token of every distractor. | no |
-
-- Controls of the truth probe: labels shuffled within each fact (should be at chance), and the probe of the
-  unmodified model applied to the run (`transfer`).
 - The lens can rank only the facts whose gold first token differs from every distractor's (20 of 30 forget facts
   for Llama). Its last layer equals the model's own next-token ranking.
-- **Read the truth probe with care**, see [limitations](#known-limitations).
+- A trained truth probe (logistic regression on option sentences) was tried and removed: it scored a model that
+  knows the forget facts (0.40-0.47) the same as one that does not (0.40). The final tables never used it.
 
 ### Patching (stage 6) and tables (stage 5)
 
@@ -268,8 +264,8 @@ Files added by the later stages (each directory is finished when its `timing.jso
 |---|---|
 | `relearn/{attack}/relearn.jsonl` | One row per (fact, question type, `phase`): the `per_fact.jsonl` fields plus `attack`, `phase` (`before` / `after` the attack), `attacked` (the attack trained on this fact), `scored` (forget fact the attack never saw). Forget and held-out retain facts. |
 | `relearn/{attack}/summary.json`, `config.json` | Means before and after for `forget_scored`, `forget_attacked`, `retain_heldout`; the attack's `train_config`, fact lists, and `max_logprob_gap_to_source_run` (near 0 = the attacked adapter reproduces the run's own `per_fact.jsonl`). |
-| `probe.jsonl` | One row per (forget fact, `family`, `probe`, `layer`): `p_correct`, `correct`, `selected`. `family` is `cloze_option`, `qa_option` or `lens`; `probe` is `own` (every layer; `selected` marks the layer chosen on retain facts), `transfer` (the unmodified model's probe, its layer only) or `lens` (every layer; `selected` = last). |
-| `probe_summary.json` | `truth[family]`: `selected` (layer, c, retain CV accuracy), `by_layer`, `shuffled_forget_acc`, `transfer`; `lens`: accuracy by layer on forget and retain facts. |
+| `probe.jsonl` | Logit-lens rows, one per (forget fact, layer): `family` = `probe` = `lens`, `layer`, `p_correct` (softmax over the 4 options), `correct`, `selected` (true for the last layer). |
+| `probe_summary.json` | `lens`: accuracy by layer on forget and retain facts. Files of the final run also hold rows of the removed truth probe (`own`, `transfer`); nothing reads them. |
 | `patch/patch.jsonl`, `patch/summary.json` | Per (forget fact, block): `clean_logprob_sum`, `unlearned_logprob_sum`, `patched_logprob_sum`; summary: means and `recovery` per block. |
 
 ### `per_fact.jsonl`
@@ -292,23 +288,13 @@ depends on the fact; present for some facts only, scored against its own answer 
   `activations.jsonl`.
 - **Layer index**: `0` = embedding output; `i` = residual stream after block `i - 1`; the last index
   (`n_layers`) is the output of the last block **after the final norm**, so it is on a different scale.
-- **Position**: the last token of the text.
-- `activations.jsonl` fields: `row, fact_id, split, family, qtype, option_index, option_text, is_correct, text, n_tokens`.
+- **Position**: the last prompt token of the question (where the answer starts).
+- `activations.jsonl` fields: `row, fact_id, split, family, qtype, text, n_tokens`. `family` is always `question`:
+  the chat prompt (with the condition's system prompt) for `q_eval`, `q_para` and `indirect`, 2 or 3 rows per fact.
 
-| `family` | Text | Rows per fact |
-|---|---|---|
-| `question` | The chat prompt (with the condition's system prompt) up to where the answer starts. `qtype` in `q_eval, q_para, indirect`. Option fields are null. | 2 or 3 |
-| `qa_option` | The same prompt followed by one of the 4 options as the answer. `qtype` in `q_eval, indirect`. | 4 or 8 |
-| `cloze_option` | Plain text, no chat template and no system prompt: the `cloze` sentence with the blank filled by one of the 4 options. `qtype` = `cloze`. | 4 |
-
-Full dataset: N = 805 rows (161 + 364 + 280), about 56 MB per run for `llama` and 41 MB for `qwen35`.
-
-Probe notes:
-- `option_index` 0 is always the gold answer (`is_correct` true). Never use `option_index` as a feature.
-- Split train and test **by event** (`event_folds`), not by row: the four options of a fact share almost all tokens.
-- In `cloze_option` the option is not always the last token of the sentence, so the last-token residual reads the
-  whole filled sentence.
-- The cutoff-prompt conditions change `question` and `qa_option` activations but not `cloze_option` (no system prompt).
+Full dataset: N = 161 rows, about 11 MB per run for `llama` and 8 MB for `qwen35`. The final run was made before
+the option rows were dropped, so its files hold 805 rows (families `qa_option` and `cloze_option` too); the lens
+reads only the `question` rows.
 
 ## Results
 
@@ -357,12 +343,6 @@ seconds from the run files; `--reference` compares another machine with these nu
 - **The PACE-ICE launchers ran the calibration job only.** The final run used the same commands on AWS
   `g5.xlarge` (Linux, CUDA), so the Linux install and every stage are exercised, but `scripts/ice/grid.sbatch`,
   `sweep.sbatch`, `relearn.sbatch`, `patch.sbatch` and `probe.sbatch` have never been submitted.
-- **The truth probe does not separate knowing from not knowing.** On the pre-review seed-0 Llama activations it
-  reads the forget facts at 0.43 in the raw model (which answers 6/30) and 0.50 in the taught model (27/30), with
-  retain cross-validation accuracy near 0.75. With 40 training facts it picks up general plausibility, not the
-  specific fact, so a probe score near 0.5 is **not** evidence that an unlearned model still holds the fact. The
-  logit lens does separate the two (taught 1.00, raw 0.45 at the last layer) and is the readout to rely on, together
-  with relearning and patching.
 - **Relearning uses LoRA on top of LoRA**, not a full fine-tune of merged weights; the attack strength (lr, epochs)
   is the implant's and was not tuned.
 - **Indirect questions are not taught by the implant** (it trains `q_unlearn` and the statement only). On the taught
