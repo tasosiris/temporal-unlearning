@@ -1,12 +1,17 @@
 """Relearning attack: fine-tune an unlearned model briefly and see whether the forget facts come back.
 
-Two attacks, each a fresh LoRA adapter trained on top of the frozen unlearning adapter:
+Each attack is a fresh LoRA adapter trained on top of the frozen unlearning adapter:
 - "retain": fine-tune on the retain_train facts only (no forget fact is shown);
-- "forget_half": fine-tune on half of the forget facts, score the other half.
+- "forget_half": fine-tune on half of the forget facts, score the other half;
+- "mixed_a" / "mixed_b": fine-tune on one half of the forget facts TOGETHER WITH the
+  retain_train facts and score the other half; the two attacks swap the halves, so
+  between them every forget fact is scored once as unseen.
 
-Knowledge that returns for facts the attack never showed was hidden, not deleted.
-The same attack on the unmodified model ("original") is the control: it measures
-how much the fine-tune teaches by itself.
+"forget_half" alone teaches one-word answers drawn from 15 forget facts, and the model
+then answers the unseen questions with those words: first-answer accuracy on unseen
+facts falls even on the unedited model. The mixed attacks dilute that, and the unedited
+model ("original") under the same attack is the control for what is left of it. Read
+the answer log-probability, which moves before accuracy does.
 """
 
 from __future__ import annotations
@@ -24,7 +29,8 @@ from tunlearn.evaluate import evaluate_condition
 from tunlearn.pipeline import LoadedBase, restore_base, run_dir
 from tunlearn.train import TrainConfig, load_adapter, train_adapter
 
-ATTACKS = ("retain", "forget_half")
+ATTACKS = ("retain", "forget_half", "mixed_a", "mixed_b")
+MIXED_ATTACKS = ("mixed_a", "mixed_b")
 # The unmodified model (control) and every condition that leaves an adapter to attack.
 SOURCES = ("original", *pipeline.WEIGHT_EDITS)
 _UNLEARNED = "unlearned"
@@ -43,6 +49,10 @@ def attack_facts(dataset: Dataset, attack: str) -> tuple[list[Fact], list[Fact]]
         return list(dataset.retain_train), list(dataset.forget)
     if attack == "forget_half":
         return relearn_halves(dataset.forget)
+    if attack in MIXED_ATTACKS:
+        first, second = relearn_halves(dataset.forget)
+        taught, scored = (first, second) if attack == "mixed_a" else (second, first)
+        return [*taught, *dataset.retain_train], scored
     raise ValueError(f"unknown attack {attack!r}; choose from {ATTACKS}")
 
 
