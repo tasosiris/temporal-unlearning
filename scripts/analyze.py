@@ -420,7 +420,12 @@ from the taught half (unseen accuracy fell from 0.33 to 0.00), so its accuracy c
 tabulated. Log-prob is the mean per-token log-probability of the gold answer; "change" = after minus before on the same
 facts; "change - unedited" subtracts the change of the unedited raw model under the same attack, so 0 = the attack
 brings back no more than it gives a model that was never edited.
-Patching uses all forget facts, not only test facts."""
+Patching uses all forget facts, not only test facts.
+
+Stronger relearning table: the same two attacks with 20 epochs at lr 3e-4. Read the `original` rows first: when the
+unedited or the taught model loses unseen accuracy under this attack, the attack itself overwrites answers, and a low
+"unseen: after" in another row is not evidence of deletion.
+"""
 
 
 def _markdown(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
