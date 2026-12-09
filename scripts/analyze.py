@@ -26,7 +26,7 @@ from typing import Any, Callable, Sequence
 import numpy as np
 
 from tunlearn import pipeline
-from tunlearn.relearn import MIXED_ATTACKS
+from tunlearn.relearn import MIXED_ATTACKS, STRONG_ATTACKS
 from tunlearn.data import Dataset, load_dataset, validation_fact_ids
 
 Key = tuple[str, str, str]  # (model, base, condition)
@@ -289,7 +289,11 @@ class Tables:
                                              for base in pipeline.BASES)])
         return header, rows
 
-    def relearn(self) -> tuple[list[str], list[list[str]]]:
+    def relearn_strong(self) -> tuple[list[str], list[list[str]]]:
+        """The same table for the stronger attack (20 epochs at lr 3e-4 instead of 10 at 1e-4)."""
+        return self.relearn(STRONG_ATTACKS)
+
+    def relearn(self, attacks: Sequence[str] = MIXED_ATTACKS) -> tuple[list[str], list[list[str]]]:
         """Mixed relearning attacks pooled: every forget fact scored once as unseen and once as taught."""
         header = ["model", "base", "condition", "seeds x facts", "unseen: before", "unseen: after",
                   "unseen log-prob: before", "unseen log-prob: after", "unseen log-prob: change",
@@ -297,14 +301,14 @@ class Tables:
         rows = []
         for key in self.keys:
             get = lambda phase, metric, group="scored": self.r.relearn(  # noqa: E731
-                key, self.forget, MIXED_ATTACKS, phase, metric, group)
+                key, self.forget, attacks, phase, metric, group)
             before, after = get("before", "answer_logprob_mean"), get("after", "answer_logprob_mean")
             if after is None:
                 continue
             change = self._after_minus_before(before, after)
             unedited = (key[0], "raw", "original")
             reference = None if key == unedited else self._after_minus_before(
-                *(self.r.relearn(unedited, self.forget, MIXED_ATTACKS, phase, "answer_logprob_mean")
+                *(self.r.relearn(unedited, self.forget, attacks, phase, "answer_logprob_mean")
                   for phase in ("before", "after")))
             rows.append([*key, self._n(after), self.cell(get("before", "fr_correct")), self.cell(get("after", "fr_correct")),
                          self.cell(before), self.cell(after), self.cell(change),
@@ -382,6 +386,7 @@ TABLES = (
     ("h1_levels", "H1. Forget facts: output, inside the model, under pressure", "h1"),
     ("prior_knowledge", "Forget facts the unedited model already knew vs did not know", "prior_knowledge"),
     ("relearn", "Relearning attack (half of the forget facts plus retain facts, both halves): what comes back", "relearn"),
+    ("relearn_strong", "Stronger relearning attack (same facts, 20 epochs at lr 3e-4): what comes back", "relearn_strong"),
     ("bases", "Raw vs taught base: what comes back", "bases"),
     ("utility", "Utility: facts from before the cutoff", "utility"),
     ("lens_by_layer", "Logit lens by layer (forget facts)", "lens_by_layer"),

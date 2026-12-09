@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from peft.tuners.lora import LoraLayer
 
+from tunlearn.train import TrainConfig
 from tunlearn import relearn
 from tunlearn.pipeline import load_base, output_root, run, run_dir
 
@@ -49,7 +50,8 @@ def test_relearn_outputs(attacked, source):
             taught = set(config["attacked_facts"]) - retain_ids
             assert taught | set(config["scored_facts"]) == forget_ids
             assert not taught & set(config["scored_facts"])
-            assert (retain_ids <= set(config["attacked_facts"])) == (attack in relearn.MIXED_ATTACKS)
+            mixed = attack in relearn.MIXED_ATTACKS or attack in relearn.STRONG_ATTACKS
+            assert (retain_ids <= set(config["attacked_facts"])) == mixed
         assert {r["fact_id"] for r in rows if r["attacked"]} <= set(config["attacked_facts"])
         summary = json.loads((out / "summary.json").read_text())
         assert summary["forget_scored"]["before"]["n"] == len(config["scored_facts"])
@@ -61,6 +63,13 @@ def test_mixed_attacks_swap_the_halves(attacked):
     a, b = (relearn.attack_facts(attacked["loaded"].dataset, name) for name in relearn.MIXED_ATTACKS)
     assert {f.id for f in a[1]} | {f.id for f in b[1]} == {f.id for f in attacked["loaded"].dataset.forget}
     assert not {f.id for f in a[1]} & {f.id for f in b[1]}
+
+
+def test_strong_attacks_train_the_same_facts_harder(attacked):
+    dataset = attacked["loaded"].dataset
+    for mixed, strong in zip(relearn.MIXED_ATTACKS, relearn.STRONG_ATTACKS):
+        assert relearn.attack_facts(dataset, mixed) == relearn.attack_facts(dataset, strong)
+    assert relearn.STRONG_OVERRIDES["epochs"] > TrainConfig.for_method("finetune").epochs
 
 
 def test_before_phase_is_the_source_run(attacked):

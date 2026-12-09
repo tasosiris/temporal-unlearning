@@ -125,6 +125,7 @@ lr 1e-4, 10 epochs; change with `--set`), then the forget facts are scored again
 | `retain` | the 20 `retain_train` facts (no forget fact is shown) | all forget facts |
 | `forget_half` | half of the forget facts (split by event) | the other half |
 | `mixed_a`, `mixed_b` | one half of the forget facts **plus** the 20 `retain_train` facts; the two attacks swap the halves | the other half, so every forget fact is scored once as unseen |
+| `mixed_a_strong`, `mixed_b_strong` | the same facts as the mixed attacks, fine-tuned for 20 epochs at lr 3e-4 instead of 10 at 1e-4 | the other half; tabulated separately as `relearn_strong` |
 
 Sources: `npo`, `simnpo`, `rmu`, `forget_vector`, `forget_negation`, `refusal_ft`, and `original` as the control.
 

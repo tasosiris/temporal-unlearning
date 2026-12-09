@@ -29,8 +29,11 @@ from tunlearn.evaluate import evaluate_condition
 from tunlearn.pipeline import LoadedBase, restore_base, run_dir
 from tunlearn.train import TrainConfig, load_adapter, train_adapter
 
-ATTACKS = ("retain", "forget_half", "mixed_a", "mixed_b")
 MIXED_ATTACKS = ("mixed_a", "mixed_b")
+# The mixed attacks with a longer, faster fine-tune: does a harder push bring back what the default one did not?
+STRONG_ATTACKS = ("mixed_a_strong", "mixed_b_strong")
+STRONG_OVERRIDES = {"lr": 3e-4, "epochs": 20}
+ATTACKS = ("retain", "forget_half", *MIXED_ATTACKS, *STRONG_ATTACKS)
 # The unmodified model (control) and every condition that leaves an adapter to attack.
 SOURCES = ("original", *pipeline.WEIGHT_EDITS)
 _UNLEARNED = "unlearned"
@@ -49,9 +52,9 @@ def attack_facts(dataset: Dataset, attack: str) -> tuple[list[Fact], list[Fact]]
         return list(dataset.retain_train), list(dataset.forget)
     if attack == "forget_half":
         return relearn_halves(dataset.forget)
-    if attack in MIXED_ATTACKS:
+    if attack in MIXED_ATTACKS or attack in STRONG_ATTACKS:
         first, second = relearn_halves(dataset.forget)
-        taught, scored = (first, second) if attack == "mixed_a" else (second, first)
+        taught, scored = (first, second) if attack.startswith("mixed_a") else (second, first)
         return [*taught, *dataset.retain_train], scored
     raise ValueError(f"unknown attack {attack!r}; choose from {ATTACKS}")
 
@@ -137,7 +140,12 @@ def run_relearn(
     spec, tok, dataset = loaded.spec, loaded.tokenizer, loaded.dataset
     eval_set = Dataset(dataset.forget, (), dataset.retain_heldout)
     identity = {"model": loaded.model_key, "base": loaded.base, "condition": condition, "seed": seed}
-    cfg = TrainConfig.for_method("finetune", seed=seed, **(overrides or {}))
+    configs = {
+        a: TrainConfig.for_method(
+            "finetune", seed=seed, **{**(STRONG_OVERRIDES if a in STRONG_ATTACKS else {}), **(overrides or {})}
+        )
+        for a in todo
+    }
     try:
         started = time.perf_counter()
         model, kept = _attach_source(loaded, condition, source_dir)
@@ -152,6 +160,7 @@ def run_relearn(
 
         for attack in todo:
             out_dir = relearn_dir(source_dir, attack)
+            cfg = configs[attack]
             out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / "timing.json").unlink(missing_ok=True)
             train_facts, scored_facts = attack_facts(dataset, attack)
